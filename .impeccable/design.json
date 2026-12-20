@@ -1,0 +1,537 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-17T21:02:52.555Z",
+  "title": "Design System: আমার AI প্ল্যান",
+  "extensions": {
+    "colorMeta": {
+      "bg": {
+        "role": "neutral",
+        "displayName": "bg",
+        "canonical": "#0c1326",
+        "tonalRamp": [
+          "oklch(0.15 0.020 267)",
+          "oklch(0.26 0.040 267)",
+          "oklch(0.38 0.040 267)",
+          "oklch(0.5 0.040 267)",
+          "oklch(0.62 0.040 267)",
+          "oklch(0.74 0.040 267)",
+          "oklch(0.85 0.020 267)",
+          "oklch(0.95 0.020 267)"
+        ]
+      },
+      "panel": {
+        "role": "neutral",
+        "displayName": "panel",
+        "canonical": "#131c36",
+        "tonalRamp": [
+          "oklch(0.15 0.026 268)",
+          "oklch(0.26 0.052 268)",
+          "oklch(0.38 0.052 268)",
+          "oklch(0.5 0.052 268)",
+          "oklch(0.62 0.052 268)",
+          "oklch(0.74 0.052 268)",
+          "oklch(0.85 0.026 268)",
+          "oklch(0.95 0.026 268)"
+        ]
+      },
+      "raised": {
+        "role": "neutral",
+        "displayName": "raised",
+        "canonical": "#1b2646",
+        "tonalRamp": [
+          "oklch(0.15 0.031 268)",
+          "oklch(0.26 0.061 268)",
+          "oklch(0.38 0.061 268)",
+          "oklch(0.5 0.061 268)",
+          "oklch(0.62 0.061 268)",
+          "oklch(0.74 0.061 268)",
+          "oklch(0.85 0.031 268)",
+          "oklch(0.95 0.031 268)"
+        ]
+      },
+      "hover": {
+        "role": "neutral",
+        "displayName": "hover",
+        "canonical": "#26335c",
+        "tonalRamp": [
+          "oklch(0.15 0.037 269)",
+          "oklch(0.26 0.075 269)",
+          "oklch(0.38 0.075 269)",
+          "oklch(0.5 0.075 269)",
+          "oklch(0.62 0.075 269)",
+          "oklch(0.74 0.075 269)",
+          "oklch(0.85 0.037 269)",
+          "oklch(0.95 0.037 269)"
+        ]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "line",
+        "canonical": "#222e51",
+        "tonalRamp": [
+          "oklch(0.15 0.033 268)",
+          "oklch(0.26 0.065 268)",
+          "oklch(0.38 0.065 268)",
+          "oklch(0.5 0.065 268)",
+          "oklch(0.62 0.065 268)",
+          "oklch(0.74 0.065 268)",
+          "oklch(0.85 0.033 268)",
+          "oklch(0.95 0.033 268)"
+        ]
+      },
+      "field": {
+        "role": "neutral",
+        "displayName": "field",
+        "canonical": "#6474a6",
+        "tonalRamp": [
+          "oklch(0.15 0.040 270)",
+          "oklch(0.26 0.080 270)",
+          "oklch(0.38 0.080 270)",
+          "oklch(0.5 0.080 270)",
+          "oklch(0.62 0.080 270)",
+          "oklch(0.74 0.080 270)",
+          "oklch(0.85 0.040 270)",
+          "oklch(0.95 0.040 270)"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "ink",
+        "canonical": "#eef2ff",
+        "tonalRamp": [
+          "oklch(0.15 0.009 272)",
+          "oklch(0.26 0.018 272)",
+          "oklch(0.38 0.018 272)",
+          "oklch(0.5 0.018 272)",
+          "oklch(0.62 0.018 272)",
+          "oklch(0.74 0.018 272)",
+          "oklch(0.85 0.009 272)",
+          "oklch(0.95 0.009 272)"
+        ]
+      },
+      "soft": {
+        "role": "neutral",
+        "displayName": "soft",
+        "canonical": "#a9b5d6",
+        "tonalRamp": [
+          "oklch(0.15 0.025 269)",
+          "oklch(0.26 0.049 269)",
+          "oklch(0.38 0.049 269)",
+          "oklch(0.5 0.049 269)",
+          "oklch(0.62 0.049 269)",
+          "oklch(0.74 0.049 269)",
+          "oklch(0.85 0.025 269)",
+          "oklch(0.95 0.025 269)"
+        ]
+      },
+      "link": {
+        "role": "primary",
+        "displayName": "link",
+        "canonical": "#bccbff",
+        "tonalRamp": [
+          "oklch(0.15 0.037 272)",
+          "oklch(0.26 0.075 272)",
+          "oklch(0.38 0.075 272)",
+          "oklch(0.5 0.075 272)",
+          "oklch(0.62 0.075 272)",
+          "oklch(0.74 0.075 272)",
+          "oklch(0.85 0.037 272)",
+          "oklch(0.95 0.037 272)"
+        ]
+      },
+      "track": {
+        "role": "neutral",
+        "displayName": "track",
+        "canonical": "#26325a",
+        "tonalRamp": [
+          "oklch(0.15 0.036 269)",
+          "oklch(0.26 0.073 269)",
+          "oklch(0.38 0.073 269)",
+          "oklch(0.5 0.073 269)",
+          "oklch(0.62 0.073 269)",
+          "oklch(0.74 0.073 269)",
+          "oklch(0.85 0.036 269)",
+          "oklch(0.95 0.036 269)"
+        ]
+      },
+      "gone": {
+        "role": "tertiary",
+        "displayName": "gone",
+        "canonical": "#51293a",
+        "tonalRamp": [
+          "oklch(0.15 0.032 354)",
+          "oklch(0.26 0.064 354)",
+          "oklch(0.38 0.064 354)",
+          "oklch(0.5 0.064 354)",
+          "oklch(0.62 0.064 354)",
+          "oklch(0.74 0.064 354)",
+          "oklch(0.85 0.032 354)",
+          "oklch(0.95 0.032 354)"
+        ]
+      },
+      "good": {
+        "role": "tertiary",
+        "displayName": "good",
+        "canonical": "#5fdcb0",
+        "tonalRamp": [
+          "oklch(0.15 0.065 167)",
+          "oklch(0.26 0.129 167)",
+          "oklch(0.38 0.129 167)",
+          "oklch(0.5 0.129 167)",
+          "oklch(0.62 0.129 167)",
+          "oklch(0.74 0.129 167)",
+          "oklch(0.85 0.065 167)",
+          "oklch(0.95 0.065 167)"
+        ]
+      },
+      "warn": {
+        "role": "tertiary",
+        "displayName": "warn",
+        "canonical": "#ffc861",
+        "tonalRamp": [
+          "oklch(0.15 0.067 81)",
+          "oklch(0.26 0.135 81)",
+          "oklch(0.38 0.135 81)",
+          "oklch(0.5 0.135 81)",
+          "oklch(0.62 0.135 81)",
+          "oklch(0.74 0.135 81)",
+          "oklch(0.85 0.067 81)",
+          "oklch(0.95 0.067 81)"
+        ]
+      },
+      "bad": {
+        "role": "tertiary",
+        "displayName": "bad",
+        "canonical": "#ff95a2",
+        "tonalRamp": [
+          "oklch(0.15 0.064 13)",
+          "oklch(0.26 0.128 13)",
+          "oklch(0.38 0.128 13)",
+          "oklch(0.5 0.128 13)",
+          "oklch(0.62 0.128 13)",
+          "oklch(0.74 0.128 13)",
+          "oklch(0.85 0.064 13)",
+          "oklch(0.95 0.064 13)"
+        ]
+      },
+      "down": {
+        "role": "secondary",
+        "displayName": "down",
+        "canonical": "#4fc3f7",
+        "tonalRamp": [
+          "oklch(0.15 0.063 231)",
+          "oklch(0.26 0.127 231)",
+          "oklch(0.38 0.127 231)",
+          "oklch(0.5 0.127 231)",
+          "oklch(0.62 0.127 231)",
+          "oklch(0.74 0.127 231)",
+          "oklch(0.85 0.063 231)",
+          "oklch(0.95 0.063 231)"
+        ]
+      },
+      "up": {
+        "role": "secondary",
+        "displayName": "up",
+        "canonical": "#b6e35a",
+        "tonalRamp": [
+          "oklch(0.15 0.086 125)",
+          "oklch(0.26 0.171 125)",
+          "oklch(0.38 0.171 125)",
+          "oklch(0.5 0.171 125)",
+          "oklch(0.62 0.171 125)",
+          "oklch(0.74 0.171 125)",
+          "oklch(0.85 0.086 125)",
+          "oklch(0.95 0.086 125)"
+        ]
+      },
+      "button": {
+        "role": "primary",
+        "displayName": "button",
+        "canonical": "#f4f6ff",
+        "tonalRamp": [
+          "oklch(0.15 0.006 276)",
+          "oklch(0.26 0.012 276)",
+          "oklch(0.38 0.012 276)",
+          "oklch(0.5 0.012 276)",
+          "oklch(0.62 0.012 276)",
+          "oklch(0.74 0.012 276)",
+          "oklch(0.85 0.006 276)",
+          "oklch(0.95 0.006 276)"
+        ]
+      },
+      "on-button": {
+        "role": "primary",
+        "displayName": "on button",
+        "canonical": "#0c1326",
+        "tonalRamp": [
+          "oklch(0.15 0.020 267)",
+          "oklch(0.26 0.040 267)",
+          "oklch(0.38 0.040 267)",
+          "oklch(0.5 0.040 267)",
+          "oklch(0.62 0.040 267)",
+          "oklch(0.74 0.040 267)",
+          "oklch(0.85 0.020 267)",
+          "oklch(0.95 0.020 267)"
+        ]
+      },
+      "claude-outer": {
+        "role": "secondary",
+        "displayName": "claude outer",
+        "canonical": "#f0794a",
+        "tonalRamp": [
+          "oklch(0.15 0.080 41)",
+          "oklch(0.26 0.159 41)",
+          "oklch(0.38 0.159 41)",
+          "oklch(0.5 0.159 41)",
+          "oklch(0.62 0.159 41)",
+          "oklch(0.74 0.159 41)",
+          "oklch(0.85 0.080 41)",
+          "oklch(0.95 0.080 41)"
+        ]
+      },
+      "claude-inner": {
+        "role": "secondary",
+        "displayName": "claude inner",
+        "canonical": "#ffc29c",
+        "tonalRamp": [
+          "oklch(0.15 0.043 53)",
+          "oklch(0.26 0.087 53)",
+          "oklch(0.38 0.087 53)",
+          "oklch(0.5 0.087 53)",
+          "oklch(0.62 0.087 53)",
+          "oklch(0.74 0.087 53)",
+          "oklch(0.85 0.043 53)",
+          "oklch(0.95 0.043 53)"
+        ]
+      },
+      "openai-outer": {
+        "role": "secondary",
+        "displayName": "openai outer",
+        "canonical": "#2fc795",
+        "tonalRamp": [
+          "oklch(0.15 0.072 165)",
+          "oklch(0.26 0.143 165)",
+          "oklch(0.38 0.143 165)",
+          "oklch(0.5 0.143 165)",
+          "oklch(0.62 0.143 165)",
+          "oklch(0.74 0.143 165)",
+          "oklch(0.85 0.072 165)",
+          "oklch(0.95 0.072 165)"
+        ]
+      },
+      "openai-inner": {
+        "role": "secondary",
+        "displayName": "openai inner",
+        "canonical": "#97ead0",
+        "tonalRamp": [
+          "oklch(0.15 0.045 172)",
+          "oklch(0.26 0.089 172)",
+          "oklch(0.38 0.089 172)",
+          "oklch(0.5 0.089 172)",
+          "oklch(0.62 0.089 172)",
+          "oklch(0.74 0.089 172)",
+          "oklch(0.85 0.045 172)",
+          "oklch(0.95 0.045 172)"
+        ]
+      },
+      "gemini-outer": {
+        "role": "secondary",
+        "displayName": "gemini outer",
+        "canonical": "#5b93ff",
+        "tonalRamp": [
+          "oklch(0.15 0.085 262)",
+          "oklch(0.26 0.171 262)",
+          "oklch(0.38 0.171 262)",
+          "oklch(0.5 0.171 262)",
+          "oklch(0.62 0.171 262)",
+          "oklch(0.74 0.171 262)",
+          "oklch(0.85 0.085 262)",
+          "oklch(0.95 0.085 262)"
+        ]
+      },
+      "gemini-inner": {
+        "role": "secondary",
+        "displayName": "gemini inner",
+        "canonical": "#b8d1ff",
+        "tonalRamp": [
+          "oklch(0.15 0.035 263)",
+          "oklch(0.26 0.070 263)",
+          "oklch(0.38 0.070 263)",
+          "oklch(0.5 0.070 263)",
+          "oklch(0.62 0.070 263)",
+          "oklch(0.74 0.070 263)",
+          "oklch(0.85 0.035 263)",
+          "oklch(0.95 0.035 263)"
+        ]
+      },
+      "deepseek-outer": {
+        "role": "secondary",
+        "displayName": "deepseek outer",
+        "canonical": "#7c8cff",
+        "tonalRamp": [
+          "oklch(0.15 0.084 275)",
+          "oklch(0.26 0.169 275)",
+          "oklch(0.38 0.169 275)",
+          "oklch(0.5 0.169 275)",
+          "oklch(0.62 0.169 275)",
+          "oklch(0.74 0.169 275)",
+          "oklch(0.85 0.084 275)",
+          "oklch(0.95 0.084 275)"
+        ]
+      },
+      "deepseek-inner": {
+        "role": "secondary",
+        "displayName": "deepseek inner",
+        "canonical": "#c6cdff",
+        "tonalRamp": [
+          "oklch(0.15 0.035 279)",
+          "oklch(0.26 0.070 279)",
+          "oklch(0.38 0.070 279)",
+          "oklch(0.5 0.070 279)",
+          "oklch(0.62 0.070 279)",
+          "oklch(0.74 0.070 279)",
+          "oklch(0.85 0.035 279)",
+          "oklch(0.95 0.035 279)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "display",
+        "purpose": "Display (700, 2.875rem, tabular): the number inside the main ring. 2.25rem in a dial, 1.5rem in a small ring."
+      },
+      "headline": {
+        "displayName": "headline",
+        "purpose": "Headline (600, 1.6875rem): page titles, the sentence that names the AI to use, the main card's name."
+      },
+      "title": {
+        "displayName": "title",
+        "purpose": "Title (600, 1.25rem): card names."
+      },
+      "body": {
+        "displayName": "body",
+        "purpose": "Body (400, 1.0625rem)."
+      },
+      "label": {
+        "displayName": "label",
+        "purpose": "Label (400, 0.9375rem): reset times, notes, table heads."
+      }
+    },
+    "shadows": [],
+    "motion": [
+      {
+        "name": "sweep",
+        "value": "0.9s cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Rings and dials fill once when a page opens."
+      },
+      {
+        "name": "dial",
+        "value": "0.3s cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Dials follow a running speed test."
+      },
+      {
+        "name": "control",
+        "value": "0.15s",
+        "purpose": "Hover and press colours."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "bar",
+        "value": "68rem"
+      },
+      {
+        "name": "narrow",
+        "value": "40rem"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Near-white for the one main action, raised blue for the rest, dark rose for removal. All are 44px high. While busy, the button says what is happening.",
+      "html": "<button class=\"ds-primary\">Claude দিয়ে login</button>",
+      "css": ".ds-primary { min-height: 44px; padding: 8px 18px; border: 0; border-radius: 8px; background: #f4f6ff; color: #0c1326; font: 600 1rem/1.4 \"Anek Bangla\", \"Nirmala UI\", sans-serif; cursor: pointer; transition: background-color 0.15s; } .ds-primary:hover { background: #d5ddfb; } .ds-primary:focus-visible { outline: 2px solid #bccbff; outline-offset: 3px; }"
+    },
+    {
+      "name": "Quiet button",
+      "kind": "button",
+      "refersTo": "button-quiet",
+      "description": "Near-white for the one main action, raised blue for the rest, dark rose for removal. All are 44px high. While busy, the button says what is happening.",
+      "html": "<button class=\"ds-quiet\">স্পিড মাপো</button>",
+      "css": ".ds-quiet { min-height: 44px; padding: 8px 18px; border: 0; border-radius: 8px; background: #1b2646; color: #eef2ff; font: 600 1rem/1.4 \"Anek Bangla\", \"Nirmala UI\", sans-serif; cursor: pointer; transition: background-color 0.15s; } .ds-quiet:hover { background: #26335c; } .ds-quiet:focus-visible { outline: 2px solid #bccbff; outline-offset: 3px; }"
+    },
+    {
+      "name": "Removal button",
+      "kind": "button",
+      "refersTo": "button-danger",
+      "description": "Near-white for the one main action, raised blue for the rest, dark rose for removal. All are 44px high. While busy, the button says what is happening.",
+      "html": "<button class=\"ds-danger\">Claude বিচ্ছিন্ন করো</button>",
+      "css": ".ds-danger { min-height: 44px; padding: 8px 18px; border: 0; border-radius: 8px; background: #51293a; color: #ffd3d9; font: 600 1rem/1.4 \"Anek Bangla\", \"Nirmala UI\", sans-serif; cursor: pointer; transition: background-color 0.15s; } .ds-danger:hover { background: #6d3349; } .ds-danger:focus-visible { outline: 2px solid #bccbff; outline-offset: 3px; }"
+    },
+    {
+      "name": "Field",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Full width, 44px high, night-blue inside with a visible edge. Errors are listed above the form and link to their fields.",
+      "html": "<label class=\"ds-field\">নাম<input value=\"Grok\"></label>",
+      "css": ".ds-field { display: grid; gap: 6px; color: #eef2ff; font: 400 1.0625rem/1.5 \"Anek Bangla\", \"Nirmala UI\", sans-serif; } .ds-field input { height: 44px; padding: 0 12px; border: 1px solid #6474a6; border-radius: 8px; background: #0c1326; color: #eef2ff; font: inherit; } .ds-field input:focus-visible { outline: 2px solid #bccbff; }"
+    },
+    {
+      "name": "Card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "Logo, name and plan on one line with a pencil on the right, then the ring and its list. A service that is not connected keeps its place and offers its own login.",
+      "html": "<article class=\"ds-card\"><b>Claude</b> <span>Pro</span></article>",
+      "css": ".ds-card { padding: 20px 24px; border: 1px solid #222e51; border-radius: 16px; background: #131c36; color: #eef2ff; font: 400 1.0625rem/1.5 \"Anek Bangla\", \"Nirmala UI\", sans-serif; } .ds-card b { font-size: 1.25rem; font-weight: 600; } .ds-card span { color: #a9b5d6; }"
+    },
+    {
+      "name": "Rings",
+      "kind": "custom",
+      "refersTo": "rings",
+      "description": "One ring per limit, the shortest limit outside, three at most. The coloured part is what is left and starts at twelve o'clock. The middle names the limit that runs out first. An empty limit turns its whole track rose. Screen readers skip the drawing because the list beside it says the same.",
+      "html": "<svg class=\"ds-rings\" viewBox=\"0 0 140 140\" aria-hidden=\"true\"><circle cx=\"70\" cy=\"70\" r=\"63.4\" class=\"t\"/><circle cx=\"70\" cy=\"70\" r=\"63.4\" class=\"a\" stroke=\"#f0794a\" stroke-dasharray=\"299.5 410\" transform=\"rotate(-85 70 70)\"/><circle cx=\"70\" cy=\"70\" r=\"49.74\" class=\"t\"/><circle cx=\"70\" cy=\"70\" r=\"49.74\" class=\"a\" stroke=\"#ffc29c\" stroke-dasharray=\"260.7 324\" transform=\"rotate(-83.5 70 70)\"/></svg>",
+      "css": ".ds-rings { width: 140px; } .ds-rings circle { fill: none; stroke-width: 11.2; } .ds-rings .t { stroke: #26325a; } .ds-rings .a { stroke-linecap: round; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The night cockpit",
+    "overview": "One look at the main card tells you which AI to use now. It is the only large thing on the page; the other services, the internet speed and the renewals stay small around it. The ground is night blue and quiet, so the colour on screen belongs to the services themselves: each brings its own logo and its own pair of ring colours.\n\nThe owner chose this look from three samples on 18 December 2026, after rejecting a pale list of woven strips.",
+    "keyCharacteristics": [
+      "One main card, then everything else",
+      "Nested rings that show what is left, with the tighter limit's number in the middle",
+      "Colour identifies a service; amber and rose are kept for trouble",
+      "One typeface, Anek Bangla, for Bangla and English together",
+      "Dark only"
+    ],
+    "rules": [
+      {
+        "name": "The Borrowed Colour Rule",
+        "body": "A service's colour appears on its rings, its swatches and its logo. Only the main card also takes a little of it into its panel.",
+        "section": "colors"
+      },
+      {
+        "name": "The Said Aloud Rule",
+        "body": "A coloured state always has its word beside it: \"কম\", \"শেষ\", \"পর্যন্ত বন্ধ\".",
+        "section": "colors"
+      },
+      {
+        "name": "The Two Digits Rule",
+        "body": "Measured values (percent, clock, Mbps) use Latin digits, as the AI apps show them. Dates and durations use Bangla digits.",
+        "section": "typography"
+      }
+    ],
+    "dos": [
+      "Do show what is left, never what was used.",
+      "Do keep the last known number with its age when an update fails.",
+      "Do write the number beside every ring."
+    ],
+    "donts": [
+      "Don't give a second card the size of the main one.",
+      "Don't use amber or rose for anything that is fine.",
+      "Don't put a service's colour on buttons, text or navigation."
+    ]
+  }
+}
