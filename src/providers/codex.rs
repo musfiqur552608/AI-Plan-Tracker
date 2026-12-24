@@ -3,7 +3,7 @@
 //! is the subscription date; no token is stored or sent anywhere.
 
 use super::process;
-use super::{Session, profile};
+use super::Session;
 use crate::{
     login::Step,
     model::{FetchError, LimitWindow, Provider, Reading, WindowKind},
@@ -76,34 +76,40 @@ async fn look_up() -> Option<PathBuf> {
     exe.is_file().then_some(exe)
 }
 
-pub async fn fetch() -> Result<Reading, FetchError> {
+/// One account's numbers: the one whose login is in `folder`, or else the ChatGPT app's own.
+pub async fn fetch(folder: Option<&Path>) -> Result<Reading, FetchError> {
     let exe = find().await.ok_or(FetchError::NotInstalled)?;
-    let profile = profile::signed_in(Provider::Codex);
-    let limits = tokio::time::timeout(TIMEOUT, read_limits(&exe, profile.as_deref()))
+    let (limits, email) = tokio::time::timeout(TIMEOUT, read_limits(&exe, folder))
         .await
         .map_err(|_| FetchError::Unexpected("Codex সময়মতো উত্তর দেয়নি".into()))??;
     let mut reading = parse_rate_limits(&limits)?;
-    if let Some(sub) = read_subscription(profile) {
+    reading.account = email;
+    if let Some(sub) = read_subscription(folder) {
         reading.renews_at = Some(sub.active_until);
         reading.renew_checked_at = sub.checked_at;
     }
     Ok(reading)
 }
 
-pub async fn read_limits(exe: &Path, profile: Option<&Path>) -> Result<Value, FetchError> {
+/// The limits, and the email of the account they belong to.
+pub async fn read_limits(exe: &Path, profile: Option<&Path>) -> Result<(Value, Option<String>), FetchError> {
     let mut server = Server::start(exe, profile).await?;
-    if server.ask("account/read", json!({"refreshToken": false})).await?["account"].is_null() {
+    let account = server.ask("account/read", json!({"refreshToken": false})).await?;
+    if account["account"].is_null() {
         return Err(FetchError::SignInNeeded);
     }
-    server.ask("account/rateLimits/read", Value::Null).await
+    Ok((server.ask("account/rateLimits/read", Value::Null).await?, account_email(&account)))
+}
+
+pub fn account_email(read: &Value) -> Option<String> {
+    read["account"]["email"].as_str().map(str::to_string)
 }
 
 /// Runs the official login: opens ChatGPT's page and waits until the user has agreed there.
-pub async fn login(exe: &Path, session: &mut Session<'_>) -> Result<(), String> {
+pub async fn login(exe: &Path, folder: &Path, session: &mut Session<'_>) -> Result<(), String> {
     let failed = || String::from("ChatGPT-এর login শেষ হয়নি। আবার চেষ্টা করো।");
-    let profile = profile::dir(Provider::Codex);
-    std::fs::create_dir_all(&profile).map_err(|_| failed())?;
-    let mut server = Server::start(exe, Some(&profile)).await.map_err(|_| failed())?;
+    std::fs::create_dir_all(folder).map_err(|_| failed())?;
+    let mut server = Server::start(exe, Some(folder)).await.map_err(|_| failed())?;
     let started = server.ask("account/login/start", json!({"type": "chatgpt"})).await.map_err(|_| failed())?;
     let (Some(id), Some(link)) = (started["loginId"].as_str(), started["authUrl"].as_str()) else {
         return Err(failed());
@@ -127,10 +133,10 @@ pub fn login_result(message: &Value, id: &str) -> Option<bool> {
     ours.then(|| message["params"]["success"] == true)
 }
 
-pub async fn logout() {
-    let (Some(exe), Some(profile)) = (find().await, profile::signed_in(Provider::Codex)) else { return };
+pub async fn logout(folder: &Path) {
+    let Some(exe) = find().await else { return };
     let leave = async {
-        let mut server = Server::start(&exe, Some(&profile)).await?;
+        let mut server = Server::start(&exe, Some(folder)).await?;
         server.ask("account/logout", Value::Null).await?;
         server.close().await;
         Ok::<_, FetchError>(())
@@ -241,8 +247,9 @@ pub fn parse_rate_limits(result: &Value) -> Result<Reading, FetchError> {
     Ok(reading)
 }
 
-fn read_subscription(profile: Option<PathBuf>) -> Option<Subscription> {
-    let dir = profile
+fn read_subscription(folder: Option<&Path>) -> Option<Subscription> {
+    let dir = folder
+        .map(Path::to_path_buf)
         .or_else(|| std::env::var_os("CODEX_HOME").map(PathBuf::from))
         .unwrap_or_else(|| process::home().join(".codex"));
     let auth: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("auth.json")).ok()?).ok()?;

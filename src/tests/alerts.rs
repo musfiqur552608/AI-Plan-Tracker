@@ -86,9 +86,11 @@ fn plan(id: i64, provider: Provider, name: &str) -> Plan {
         renewal: None,
         cycle: Cycle::Monthly,
         price: None,
+        profile: None,
+        email: None,
+        label: None,
         detected_renewal: None,
         renewal_checked_at: None,
-        balance: None,
         windows: vec![],
         error: None,
         last_ok_at: None,
@@ -105,7 +107,6 @@ fn renewals_alert_three_days_before_and_on_the_day() {
         Plan { renewal: Some(date(2026, 12, 23)), ..plan(3, Provider::Antigravity, "Gemini (Antigravity)") },
         Plan { renewal: Some(date(2026, 12, 20)), ..plan(4, Provider::Manual, "Perplexity") },
         Plan { detected_renewal: Some(ts("2026-12-17T10:00:00Z")), ..plan(5, Provider::Manual, "Kimi") },
-        plan(6, Provider::DeepSeek, "DeepSeek"),
     ];
     let got = renew_alerts(&plans, ts(NOW), &dhaka());
     assert_eq!(got, [

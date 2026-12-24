@@ -7,24 +7,17 @@ pub enum Provider {
     Claude,
     Codex,
     Antigravity,
-    DeepSeek,
     Manual,
 }
 
 impl Provider {
-    pub const AUTOMATIC: [Provider; 4] = [
-        Provider::Claude,
-        Provider::Codex,
-        Provider::Antigravity,
-        Provider::DeepSeek,
-    ];
+    pub const AUTOMATIC: [Provider; 3] = [Provider::Claude, Provider::Codex, Provider::Antigravity];
 
     pub fn as_str(self) -> &'static str {
         match self {
             Provider::Claude => "claude",
             Provider::Codex => "codex",
             Provider::Antigravity => "antigravity",
-            Provider::DeepSeek => "deepseek",
             Provider::Manual => "manual",
         }
     }
@@ -41,7 +34,6 @@ impl Provider {
             Provider::Claude => "Claude",
             Provider::Codex => "ChatGPT (Codex)",
             Provider::Antigravity => "Gemini (Antigravity)",
-            Provider::DeepSeek => "DeepSeek",
             Provider::Manual => "",
         }
     }
@@ -154,17 +146,12 @@ pub fn blocked_by<'a>(windows: &[&'a LimitWindow], now: Timestamp) -> Option<&'a
         .max_by_key(|w| w.resets_at.unwrap_or(Timestamp::MAX))
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct Balance {
-    pub amount: f64,
-    pub currency: String,
-}
-
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Reading {
     pub tier: Option<String>,
     pub windows: Vec<LimitWindow>,
-    pub balance: Option<Balance>,
+    /// The login's email, where the service says it; it tells two accounts apart.
+    pub account: Option<String>,
     pub renews_at: Option<Timestamp>,
     /// When the provider itself last confirmed `renews_at`.
     pub renew_checked_at: Option<Timestamp>,

@@ -6,7 +6,7 @@ fn automatic_services_keep_their_look_whatever_they_are_called() {
     assert_eq!(brand::of(Provider::Claude, "অফিসের একাউন্ট").logo, Some("claude"));
     assert_eq!(brand::of(Provider::Codex, "x").logo, Some("openai"));
     assert_eq!(brand::of(Provider::Antigravity, "x").logo, Some("gemini"));
-    assert_eq!(brand::of(Provider::DeepSeek, "x").logo, Some("deepseek"));
+    assert_eq!(brand::of(Provider::Manual, "DeepSeek").logo, Some("deepseek"), "written by hand since December 2026");
 }
 
 #[test]

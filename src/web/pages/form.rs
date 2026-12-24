@@ -18,6 +18,7 @@ pub fn fields_of(plan: &Plan, tz: &TimeZone, now: Timestamp) -> Fields {
     let mut fields = Fields::from([
         ("name".into(), plan.name.clone()),
         ("tier".into(), plan.tier.clone().unwrap_or_default()),
+        ("label".into(), plan.label.clone().unwrap_or_default()),
         ("renewal".into(), plan.renewal.map(|d| d.to_string()).unwrap_or_default()),
         ("cycle".into(), plan.cycle.as_str().into()),
         ("price".into(), plan.price.map(|p| p.to_string()).unwrap_or_default()),
@@ -65,6 +66,12 @@ pub fn plan_form(plan: Option<&Plan>, fields: &Fields, errors: &[FieldError], cu
                     div.field {
                         label for="tier" { "প্ল্যান " span.soft { "(যেমন Free, Pro)" } }
                         input id="tier" name="tier" value=(value("tier")) maxlength="30" autocomplete="off";
+                    }
+                } @else {
+                    div.field {
+                        label for="label" { "অ্যাকাউন্টের নাম " span.soft { "(যেমন অফিস, ফাঁকা রাখলে email দেখায়)" } }
+                        input id="label" name="label" value=(value("label")) maxlength="40" autocomplete="off"
+                            placeholder=[plan.and_then(|p| p.email.as_deref())];
                     }
                 }
             }
@@ -131,7 +138,8 @@ fn remove_plan(plan: &Plan, manual: bool) -> Html {
             summary { "তালিকা থেকে সরাও" }
             p {
                 @if manual { (plan.name) "-এর সব তথ্য মুছে যাবে, ফেরত আনা যাবে না।" }
-                @else { "শুধু এই তালিকা থেকে সরবে, login থেকে যাবে। সংযোগ পাতা থেকে আবার যোগ করা যাবে।" }
+                @else if plan.profile.is_some() { "এই অ্যাকাউন্ট তালিকা থেকে সরবে, আর এখানে করা এর login এই PC থেকে মুছে যাবে। সংযোগ পাতা থেকে আবার যোগ করা যাবে।" }
+                @else { "শুধু এই তালিকা থেকে সরবে, এই PC-র নিজের login থেকে যাবে। সংযোগ পাতা থেকে আবার যোগ করা যাবে।" }
             }
             form method="post" action=(format!("/plans/{}/delete", plan.id)) { button.danger type="submit" { (plan.name) " সরাও" } }
         }

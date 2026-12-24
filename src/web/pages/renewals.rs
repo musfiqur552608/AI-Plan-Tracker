@@ -29,9 +29,9 @@ pub fn renewals(app: &App, now: Timestamp) -> Html {
                 (month(&plans, today, &app.tz, currency))
                 ul.card.renewals {
                     @for (plan, renewal) in &renewals {
-                        @let (name, covers) = split_name(&plan.name);
+                        @let (name, covers) = (view::title(plan, &plans), split_name(&plan.name).1);
                         li {
-                            (logo(brand::of(plan.provider, &plan.name), name))
+                            (logo(brand::of(plan.provider, &plan.name), &name))
                             div {
                                 strong { (name) }
                                 " " span.soft { ([plan.tier.as_deref(), covers].into_iter().flatten().collect::<Vec<_>>().join(", ")) }
@@ -66,11 +66,11 @@ pub(super) fn source(renewal: &Renewal, typed: Option<Cycle>) -> String {
     }
 }
 
-/// "Claude, ২৭ ডিসে" for each renew day in the range.
-fn who_when(plans: &[Plan], from: Date, to: Date, tz: &TimeZone) -> Vec<(Date, String)> {
+/// "Claude, ২৭ ডিসে" for each renew day in the range, of `plans` among `all`.
+fn who_when(plans: &[Plan], all: &[Plan], from: Date, to: Date, tz: &TimeZone) -> Vec<(Date, String)> {
     let mut days: Vec<_> = plans
         .iter()
-        .flat_map(|p| dates_in(p, from, to, tz).into_iter().map(move |d| (d, format!("{}, {}", split_name(&p.name).0, fmt::date_short(d)))))
+        .flat_map(|p| dates_in(p, from, to, tz).into_iter().map(move |d| (d, format!("{}, {}", view::title(p, all), fmt::date_short(d)))))
         .collect();
     days.sort();
     days
@@ -80,9 +80,9 @@ fn sums(plans: &[Plan], today: Date, tz: &TimeZone, currency: Currency) -> Html 
     let total = monthly_total(plans);
     let priced = plans.iter().filter(|p| p.price.is_some() && p.cycle != Cycle::Once).count();
     let priced_plans: Vec<Plan> = plans.iter().filter(|p| p.price.is_some()).cloned().collect();
-    let this_month = who_when(&priced_plans, today, today.last_of_month(), tz);
+    let this_month = who_when(&priced_plans, plans, today, today.last_of_month(), tz);
     let a_year_on = today.checked_add(Span::new().years(1)).unwrap_or(today);
-    let next = who_when(plans, today, a_year_on, tz).into_iter().next();
+    let next = who_when(plans, plans, today, a_year_on, tz).into_iter().next();
     html! {
         div.sums {
             section.card.sum {
@@ -127,7 +127,7 @@ fn month(plans: &[Plan], today: Date, tz: &TimeZone, currency: Currency) -> Html
                     li.today[*day == today].gone-by[gone && bills.is_empty()] aria-current=[(*day == today).then_some("date")] {
                         span.num data-month=[(day.day() == 1).then(|| fmt::month_short(*day))] { (fmt::bn(day.day().into())) }
                         @for plan in bills {
-                            @let name = split_name(&plan.name).0;
+                            @let name = view::title(plan, plans);
                             span.bill.past[gone] {
                                 @if let Some(file) = brand::of(plan.provider, &plan.name).logo { img src=(format!("/static/logos/{file}.svg")) alt="" width="16" height="16"; }
                                 span.who { (name) " " }

@@ -16,7 +16,7 @@ pub use renewals::renewals;
 pub use settings::{Notice, settings_page, stopped};
 pub use speed::speed;
 
-use crate::{model::{Provider, WindowKind}, view::Renewal};
+use crate::{login::Who, model::{Provider, WindowKind}, view::Renewal};
 use draw::icon;
 use maud::{DOCTYPE, Html, html};
 
@@ -78,14 +78,14 @@ fn kind_name(kind: WindowKind) -> &'static str {
     }
 }
 
-fn path(provider: Provider, action: &str) -> String {
-    format!("/connect/{}{action}", provider.as_str())
-}
-
-/// The button that starts a service's own login.
-fn login_button(provider: Provider, label: &str, quiet: bool) -> Html {
+/// The button that starts a login: a new account's, or an account's own again.
+fn login_button(who: Who, label: &str, quiet: bool) -> Html {
+    let action = match who {
+        Who::New(provider) => format!("/connect/{}/login", provider.as_str()),
+        Who::Plan(id) => format!("/plans/{id}/login"),
+    };
     html! {
-        form method="post" action=(path(provider, "/login")) data-busy="শুরু হচ্ছে" {
+        form method="post" action=(action) data-busy="শুরু হচ্ছে" {
             button.quiet[quiet] type="submit" { (label) }
         }
     }
@@ -96,7 +96,7 @@ fn login_label(provider: Provider) -> &'static str {
         Provider::Claude => "Claude দিয়ে login",
         Provider::Codex => "ChatGPT দিয়ে login",
         Provider::Antigravity => "Google দিয়ে login",
-        Provider::DeepSeek | Provider::Manual => "API key দাও",
+        Provider::Manual => "",
     }
 }
 
@@ -104,7 +104,6 @@ fn login_label(provider: Provider) -> &'static str {
 fn renewal_text(plan_id: i64, renewal: &Renewal) -> Html {
     html! {
         @match renewal {
-            Renewal::NotApplicable => "লাগে না",
             Renewal::Missing => a href=(format!("/plans/{plan_id}#renewal")) { "তারিখ বসাও" },
             Renewal::On { date, past: true, .. } => span.bad { (date) " পার হয়েছে" },
             Renewal::On { date, when, soon, .. } => span.warn[*soon] { (date) ", " (when) },

@@ -1,12 +1,11 @@
-use crate::model::{Balance, FetchError, LimitWindow, WindowKind};
-use crate::providers::{antigravity, can_reach, claude, codex, deepseek, true_cause};
+use crate::model::{FetchError, LimitWindow, WindowKind};
+use crate::providers::{antigravity, can_reach, claude, codex, true_cause};
 use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
 use jiff::Timestamp;
 
 const CLAUDE: &str = include_str!("../../tests/fixtures/claude_usage.jsonl");
 const CODEX: &str = include_str!("../../tests/fixtures/codex_rate_limits.json");
 const ANTIGRAVITY: &str = include_str!("../../tests/fixtures/antigravity_usage.json");
-const DEEPSEEK: &str = include_str!("../../tests/fixtures/deepseek_balance.json");
 
 fn ts(s: &str) -> Timestamp {
     s.parse().unwrap()
@@ -42,8 +41,31 @@ fn claude_output_with_no_usage_report_is_unexpected() {
 
 #[test]
 fn claude_auth_gives_tier_or_asks_for_sign_in() {
-    assert_eq!(claude::parse_auth(r#"{"loggedIn":true,"subscriptionType":"pro"}"#), Ok(Some("Pro".into())));
+    let pro = claude::Signed { tier: Some("Pro".into()), email: None };
+    assert_eq!(claude::parse_auth(r#"{"loggedIn":true,"subscriptionType":"pro"}"#), Ok(pro));
     assert_eq!(claude::parse_auth(r#"{"loggedIn":false}"#), Err(FetchError::SignInNeeded));
+}
+
+#[test]
+fn claude_auth_gives_the_email() {
+    let json = r#"{"loggedIn":true,"authMethod":"claude.ai","email":"me@example.com","subscriptionType":"max"}"#;
+    assert_eq!(claude::parse_auth(json).map(|s| s.email), Ok(Some("me@example.com".into())));
+}
+
+#[test]
+fn codex_account_gives_the_email() {
+    let read = serde_json::json!({"account": {"type": "chatgpt", "email": "me@example.com", "planType": "plus"}, "requiresOpenaiAuth": true});
+    assert_eq!(codex::account_email(&read).as_deref(), Some("me@example.com"));
+    assert_eq!(codex::account_email(&serde_json::json!({"account": null})), None);
+}
+
+#[test]
+fn antigravity_in_a_folder_keeps_its_own_login() {
+    let folder = std::path::Path::new(r"E:	rackerdataprofilesantigravity-1");
+    let env = antigravity::env(Some(folder));
+    assert!(env.contains(&("USERPROFILE", folder.display().to_string())), "{env:?}");
+    assert!(env.contains(&("AGY_CLI_FORCE_FILE_TOKEN_STORAGE", "true".into())), "the PC's own login stays in Credential Manager");
+    assert_eq!(antigravity::env(None), [("AGY_CLI_DISABLE_AUTO_UPDATE", "true".to_string())]);
 }
 
 /// The account part of the `.claude.json` that Claude Code keeps, cut down to what is read.
@@ -168,14 +190,3 @@ async fn a_server_is_reachable_only_while_it_listens() {
     assert!(!can_reach("127.0.0.1", port).await);
 }
 
-#[test]
-fn deepseek_prefers_the_usd_balance() {
-    let r = deepseek::parse_balance(DEEPSEEK).unwrap();
-    assert_eq!(r.balance, Some(Balance { amount: 4.2, currency: "USD".into() }));
-}
-
-#[test]
-fn deepseek_with_no_balance_entries_is_unexpected() {
-    let got = deepseek::parse_balance(r#"{"is_available":false,"balance_infos":[]}"#);
-    assert!(matches!(got, Err(FetchError::Unexpected(_))), "{got:?}");
-}

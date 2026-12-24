@@ -15,7 +15,7 @@ use crate::{
     db::Plan,
     fmt,
     forecast::{Forecast, forecast, path_end},
-    login::Step,
+    login::{Step, Who},
     model::{Provider, WindowKind},
     order,
     settings::Settings,
@@ -47,9 +47,9 @@ pub fn board(app: &App, now: Timestamp, arrange: bool) -> Html {
     let shown_ids = order::store(&shown.iter().map(|(p, _)| p.id).collect::<Vec<_>>());
     let mover = |at: usize| arrange.then(|| Mover { ids: shown_ids.clone(), first: at == 0, last: at + 1 == shown.len() });
     let main = shown.first();
-    let missing = Provider::AUTOMATIC
-        .into_iter()
-        .filter(|provider| !views.iter().any(|(p, v)| p.provider == *provider && !signed_out(p, v)));
+    // An account whose login ran out asks for it again; a service with no account yet offers one.
+    let lapsed: Vec<_> = views.iter().filter(|(p, v)| signed_out(p, v)).collect();
+    let missing = Provider::AUTOMATIC.into_iter().filter(|provider| !plans.iter().any(|p| p.provider == *provider));
     html! {
         (top(app, &plans, &summary, now, arrange, shown.len() > 1))
         @if arrange {
@@ -57,7 +57,7 @@ pub fn board(app: &App, now: Timestamp, arrange: bool) -> Html {
         }
         div.front {
             @match main {
-                Some((plan, v)) => (plan_card(plan, v, true, mover(0))),
+                Some((plan, v)) => (plan_card(plan, v, &plans, true, mover(0))),
                 None => section.card.hero.welcome aria-labelledby="welcome" {
                     div.ring {
                         (rings(None, brand::of(Provider::Manual, ""), 258.0))
@@ -72,8 +72,15 @@ pub fn board(app: &App, now: Timestamp, arrange: bool) -> Html {
             (speed::card(&app.measuring(), last_speed.first(), now, false, None))
         }
         div.cards.offers[main.is_none()] {
-            @for (at, (plan, v)) in shown.iter().enumerate().skip(1) { (plan_card(plan, v, false, mover(at))) }
-            @for provider in missing { (offer(provider, app.login_step(provider))) }
+            @for (at, (plan, v)) in shown.iter().enumerate().skip(1) { (plan_card(plan, v, &plans, false, mover(at))) }
+            @for (plan, _) in &lapsed {
+                @let who = Who::Plan(plan.id);
+                (offer(who, plan.provider, &view::title(plan, &plans), app.login_step(who)))
+            }
+            @for provider in missing {
+                @let who = Who::New(provider);
+                (offer(who, provider, split_name(provider.default_name()).0, app.login_step(who)))
+            }
         }
         (later(app, &plans, &views, now))
     }
@@ -85,8 +92,8 @@ fn top(app: &App, plans: &[Plan], summary: &Summary, now: Timestamp, arrange: bo
     html! {
         div.top {
             h1 {
-                @if let Some((name, _)) = &summary.best { "এখন " (split_name(name).0) " ব্যবহার করো" }
-                @else if let Some((name, when)) = &summary.opens_next { "এখন সব limit শেষ। সবার আগে " (split_name(name).0) " খুলবে, " (when) }
+                @if let Some((name, _)) = &summary.best { "এখন " (name) " ব্যবহার করো" }
+                @else if let Some((name, when)) = &summary.opens_next { "এখন সব limit শেষ। সবার আগে " (name) " খুলবে, " (when) }
                 @else if plans.is_empty() { "প্রথমে একটা AI যুক্ত করো" }
                 @else if updating { "তথ্য আনা হচ্ছে" }
                 @else { "এখন কোনো limit জানা নেই" }
@@ -117,11 +124,13 @@ struct Mover {
     last: bool,
 }
 
-fn plan_card(plan: &Plan, v: &PlanView, hero: bool, mover: Option<Mover>) -> Html {
+fn plan_card(plan: &Plan, v: &PlanView, plans: &[Plan], hero: bool, mover: Option<Mover>) -> Html {
     let brand = brand::of(plan.provider, &plan.name);
     let (name, covers) = split_name(&plan.name);
+    // Two cards of one service tell themselves apart by the account under the name.
+    let (title, account) = (view::title(plan, plans), view::account(plan, plans));
     let lead = v.rows.get(v.lead);
-    let about = [plan.tier.as_deref(), covers].into_iter().flatten().collect::<Vec<_>>().join(", ");
+    let about = [account.as_deref(), plan.tier.as_deref(), covers].into_iter().flatten().collect::<Vec<_>>().join(", ");
     let id = format!("plan-{}", plan.id);
     html! {
         article class={ "card plan" @if hero { " hero tone-" (brand.logo.unwrap_or("other")) } } aria-labelledby=(id)
@@ -129,14 +138,13 @@ fn plan_card(plan: &Plan, v: &PlanView, hero: bool, mover: Option<Mover>) -> Htm
             header {
                 (logo(brand, name))
                 div.name { h2 id=(id) { (name) } @if !about.is_empty() { span.soft { (about) } } }
-                a.edit href=(format!("/plans/{}", plan.id)) title="নাম বা renew তারিখ বদলাও" aria-label={ (name) " বদলাও" } { (icon("pencil")) }
+                a.edit href=(format!("/plans/{}", plan.id)) title="নাম বা renew তারিখ বদলাও" aria-label={ (title) " বদলাও" } { (icon("pencil")) }
             }
             @if lead.is_some() || v.loading {
                 div.ring { (rings(lead, brand, if hero { 258.0 } else { 140.0 })) div.ring-text { (centre(lead)) } }
             }
             div.facts {
-                @if let Some(balance) = &v.balance { p.balance { strong { (balance) } " " span.soft { "API ব্যালেন্স" } } }
-                @else if v.loading { p.soft { "তথ্য আনা হচ্ছে" } }
+                @if v.loading { p.soft { "তথ্য আনা হচ্ছে" } }
                 @else if v.rows.is_empty() && v.note.is_none() { p.soft { "কোনো limit লেখা নেই।" } }
                 @if let Some(row) = lead.filter(|r| r.blocked.is_some()) {
                     p.bad { (icon("stop")) span { (row.blocked.as_deref().unwrap_or_default()) @if let Some(left) = &row.opens_in { span.left { (left) } } } }
@@ -145,20 +153,20 @@ fn plan_card(plan: &Plan, v: &PlanView, hero: bool, mover: Option<Mover>) -> Htm
                 @if let Some((text, warn)) = &v.forecast {
                     p.forecast.warn[*warn] { (icon(if *warn { "trend" } else { "check" })) span { (text) } }
                 }
-                @if hero && v.renewal != Renewal::NotApplicable {
+                @if hero {
                     p.renew { span.soft { "renew" } span { (renewal_text(plan.id, &v.renewal)) } }
                 }
                 @if let Some(note) = &v.note {
                     p.note { (icon("clock")) span { (note.text) } }
-                    @if note.needs_setup { (login_button(plan.provider, "আবার login", true)) }
+                    @if note.needs_setup { (login_button(Who::Plan(plan.id), "আবার login", true)) }
                 }
             }
             @if let Some(m) = mover {
                 form.move method="post" action="/order" data-quiet {
                     input type="hidden" name="ids" value=(m.ids);
                     input type="hidden" name="id" value=(plan.id);
-                    button.quiet id=(format!("earlier-{}", plan.id)) type="submit" name="to" value="earlier" aria-disabled=[m.first.then_some("true")] aria-label={ (name) " এক ঘর আগে নাও" } { (icon("earlier")) "আগে" }
-                    button.quiet id=(format!("later-{}", plan.id)) type="submit" name="to" value="later" aria-disabled=[m.last.then_some("true")] aria-label={ (name) " এক ঘর পরে নাও" } { "পরে" (icon("later")) }
+                    button.quiet id=(format!("earlier-{}", plan.id)) type="submit" name="to" value="earlier" aria-disabled=[m.first.then_some("true")] aria-label={ (title) " এক ঘর আগে নাও" } { (icon("earlier")) "আগে" }
+                    button.quiet id=(format!("later-{}", plan.id)) type="submit" name="to" value="later" aria-disabled=[m.last.then_some("true")] aria-label={ (title) " এক ঘর পরে নাও" } { "পরে" (icon("later")) }
                 }
             }
         }
@@ -215,24 +223,26 @@ fn within(kind: WindowKind) -> &'static str {
     }
 }
 
-/// A service that is not connected yet.
-fn offer(provider: Provider, step: Option<Step>) -> Html {
-    let name = split_name(provider.default_name()).0;
-    let text = match provider {
-        Provider::Claude => "Claude অ্যাকাউন্ট দিয়ে login করো, কিছু ইনস্টল করতে হবে না।",
-        Provider::Codex => "ChatGPT অ্যাকাউন্ট দিয়ে login করো, কিছু ইনস্টল করতে হবে না।",
-        Provider::Antigravity => "Google অ্যাকাউন্ট দিয়ে login করো, কিছু ইনস্টল করতে হবে না।",
-        Provider::DeepSeek | Provider::Manual => "API key দিলে কত ব্যালেন্স বাকি আছে এখানে দেখাবে।",
+/// A service with no account yet, or an account whose login has run out.
+fn offer(who: Who, provider: Provider, name: &str, step: Option<Step>) -> Html {
+    let (text, label) = match (who, provider) {
+        (Who::Plan(_), _) => ("এই অ্যাকাউন্টের login আর কাজ করছে না। আবার login করলে সংখ্যা ফিরে আসবে।", "আবার login"),
+        (_, Provider::Claude) => ("Claude অ্যাকাউন্ট দিয়ে login করো, কিছু ইনস্টল করতে হবে না।", login_label(provider)),
+        (_, Provider::Codex) => ("ChatGPT অ্যাকাউন্ট দিয়ে login করো, কিছু ইনস্টল করতে হবে না।", login_label(provider)),
+        (_, Provider::Antigravity) => ("Google অ্যাকাউন্ট দিয়ে login করো, কিছু ইনস্টল করতে হবে না।", login_label(provider)),
+        (_, Provider::Manual) => ("", ""),
     };
-    let page = format!("/connect#{}", provider.as_str());
+    let (id, page) = match who {
+        Who::New(_) => (format!("offer-{}", provider.as_str()), format!("/connect#{}", provider.as_str())),
+        Who::Plan(plan) => (format!("offer-{plan}"), format!("/connect#plan-{plan}")),
+    };
     html! {
-        article.card.offer aria-labelledby=(provider.as_str()) {
-            header { (logo(brand::of(provider, ""), name)) h2 id=(provider.as_str()) { (name) } }
+        article.card.offer aria-labelledby=(id) {
+            header { (logo(brand::of(provider, ""), name)) h2 id=(id) { (name) } }
             @match step {
-                Some(Step::Failed(why)) => { p.bad { (why) } (login_button(provider, "আবার চেষ্টা করো", false)) }
+                Some(Step::Failed(why)) => { p.bad { (why) } (login_button(who, "আবার চেষ্টা করো", false)) }
                 Some(_) => { p { "Login চলছে।" } a.button.quiet href=(page) { "কোথায় আছে দেখো" } }
-                None if provider == Provider::DeepSeek => { p { (text) } a.button.quiet href=(page) { (login_label(provider)) } }
-                None => { p { (text) } (login_button(provider, login_label(provider), false)) }
+                None => { p { (text) } (login_button(who, label, false)) }
             }
         }
     }
@@ -240,7 +250,7 @@ fn offer(provider: Provider, step: Option<Step>) -> Html {
 
 /// The week so far beside what has to be paid next.
 fn later(app: &App, plans: &[Plan], views: &[(&Plan, PlanView)], now: Timestamp) -> Html {
-    let week = week(app, views, now);
+    let week = week(app, plans, views, now);
     let renewals = view::renewals(plans, now, &app.tz);
     html! {
         @if week.is_some() || !renewals.is_empty() {
@@ -255,11 +265,13 @@ fn later(app: &App, plans: &[Plan], views: &[(&Plan, PlanView)], now: Timestamp)
 const DAY: SignedDuration = SignedDuration::from_hours(24);
 
 /// Each service's weekly limit over the last seven days, and where it is heading.
-fn week(app: &App, views: &[(&Plan, PlanView)], now: Timestamp) -> Option<Html> {
+fn week(app: &App, plans: &[Plan], views: &[(&Plan, PlanView)], now: Timestamp) -> Option<Html> {
     let history = app.db().history_since(now - DAY * 7).unwrap_or_default();
     let (mut series, mut running_out, mut to) = (Vec::new(), Vec::new(), now + DAY);
     for (plan, v) in views {
         let Some(key) = brand::of(plan.provider, &plan.name).logo.filter(|k| ["claude", "openai", "gemini"].contains(k)) else { continue };
+        // A second account of one service gets the one more colour that still reads apart from all three.
+        let key = if series.iter().any(|s: &Series| s.key == key) { "extra" } else { key };
         let group = v.rows.get(v.lead).map_or("", |r| r.group.as_str());
         let Some(w) = plan.windows.iter().find(|w| w.group == group && w.kind == WindowKind::Weekly) else { continue };
         let mut points: Vec<_> = history
@@ -275,7 +287,7 @@ fn week(app: &App, views: &[(&Plan, PlanView)], now: Timestamp) -> Option<Html> 
         if points.is_empty() {
             continue;
         }
-        let name = split_name(&plan.name).0.to_string();
+        let name = view::title(plan, plans);
         let end = live.then(|| path_end(w, now)).flatten();
         if let Some((at, _)) = end {
             to = to.max(at);
@@ -321,9 +333,9 @@ fn upcoming(app: &App, plans: &[Plan], renewals: &[(&Plan, Renewal)]) -> Html {
             header { h2 id="coming" { "কবে renew" } }
             ul {
                 @for (plan, renewal) in renewals {
-                    @let name = split_name(&plan.name).0;
+                    @let name = view::title(plan, plans);
                     li {
-                        (logo(brand::of(plan.provider, &plan.name), name))
+                        (logo(brand::of(plan.provider, &plan.name), &name))
                         span { (name) }
                         span.when { (renewal_text(plan.id, renewal)) }
                         @if matches!(renewal, Renewal::On { .. }) {

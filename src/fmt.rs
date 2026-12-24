@@ -95,11 +95,3 @@ pub fn clock(at: Timestamp, tz: &TimeZone) -> String {
     // A no-break space keeps "pm" on the line with its time.
     format!("{}:{:02}\u{a0}{half}", if hour % 12 == 0 { 12 } else { hour % 12 }, local.minute())
 }
-
-pub fn money(amount: f64, currency: &str) -> String {
-    match currency {
-        "USD" => format!("${amount:.2}"),
-        "CNY" => format!("¥{amount:.2}"),
-        other => format!("{amount:.2} {other}"),
-    }
-}

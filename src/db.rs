@@ -1,6 +1,6 @@
 //! Everything the site remembers, in one SQLite file.
 
-use crate::model::{Balance, FetchError, LimitWindow, Provider, Reading, WindowKind};
+use crate::model::{FetchError, LimitWindow, Provider, Reading, WindowKind};
 use crate::renewal::Cycle;
 use crate::schedule;
 use jiff::{Timestamp, civil::Date};
@@ -30,7 +30,6 @@ CREATE TABLE IF NOT EXISTS plans (
     next_try_at INTEGER,
     price REAL
 );
-CREATE UNIQUE INDEX IF NOT EXISTS one_per_service ON plans(provider) WHERE provider <> 'manual';
 CREATE TABLE IF NOT EXISTS windows (
     plan_id INTEGER NOT NULL REFERENCES plans(id) ON DELETE CASCADE,
     position INTEGER NOT NULL,
@@ -68,8 +67,11 @@ CREATE TABLE IF NOT EXISTS notified (key TEXT PRIMARY KEY, at INTEGER NOT NULL);
 ";
 
 /// Columns added after the first version, for files made by it.
-const ADDED_COLUMNS: [(&str, &str, &str); 4] = [
+const ADDED_COLUMNS: [(&str, &str, &str); 7] = [
     ("plans", "price", "REAL"),
+    ("plans", "profile", "TEXT"),
+    ("plans", "email", "TEXT"),
+    ("plans", "label", "TEXT"),
     ("speedtests", "line", "INTEGER NOT NULL DEFAULT 0"),
     ("speedtests", "ai_down_mbps", "REAL"),
     ("speedtests", "ai_up_mbps", "REAL"),
@@ -86,9 +88,14 @@ pub struct Plan {
     pub cycle: Cycle,
     /// What one cycle costs, in the currency chosen in settings.
     pub price: Option<f64>,
+    /// The folder under `data/profiles` that holds this account's login; none means the PC's own program's.
+    pub profile: Option<String>,
+    /// The login's email, as the service last said it.
+    pub email: Option<String>,
+    /// What the owner calls this account; wins over the email.
+    pub label: Option<String>,
     pub detected_renewal: Option<Timestamp>,
     pub renewal_checked_at: Option<Timestamp>,
-    pub balance: Option<Balance>,
     pub windows: Vec<LimitWindow>,
     pub error: Option<FetchError>,
     pub last_ok_at: Option<Timestamp>,
@@ -171,6 +178,10 @@ impl Db {
                 conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {kind}"))?;
             }
         }
+        // One card per service until December 2026.
+        conn.execute_batch("DROP INDEX IF EXISTS one_per_service")?;
+        // DeepSeek was read with an API key until December 2026; its cards are hand-written now.
+        conn.execute("UPDATE plans SET provider = 'manual' WHERE provider = 'deepseek'", [])?;
         Ok(Db { conn })
     }
 
@@ -216,12 +227,23 @@ impl Db {
         Ok(())
     }
 
-    pub fn add_automatic(&self, provider: Provider) -> Result<i64> {
+/// A new card for one account of a service; `profile` is the folder of its login.
+    pub fn add_account(&self, provider: Provider, profile: Option<&str>) -> Result<i64> {
         self.conn.execute(
-            "INSERT OR IGNORE INTO plans (provider, name) VALUES (?, ?)",
-            [provider.as_str(), provider.default_name()],
+            "INSERT INTO plans (provider, name, profile) VALUES (?, ?, ?)",
+            params![provider.as_str(), provider.default_name(), profile],
         )?;
-        self.conn.query_row("SELECT id FROM plans WHERE provider = ?", [provider.as_str()], |r| r.get(0))
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn set_profile(&self, id: i64, profile: Option<&str>) -> Result<()> {
+        self.conn.execute("UPDATE plans SET profile = ? WHERE id = ?", params![profile, id])?;
+        Ok(())
+    }
+
+    pub fn set_label(&self, id: i64, label: Option<&str>) -> Result<()> {
+        self.conn.execute("UPDATE plans SET label = ? WHERE id = ?", params![label, id])?;
+        Ok(())
     }
 
     pub fn save_manual(&self, id: Option<i64>, plan: &ManualPlan) -> Result<i64> {
@@ -308,15 +330,14 @@ impl Db {
         match outcome {
             Ok(r) => {
                 tx.execute(
-                    "UPDATE plans SET tier = COALESCE(?, tier), detected_renewal = ?, renewal_checked_at = ?,
-                     balance_amount = ?, balance_currency = ?, error = NULL, error_detail = NULL, failures = 0,
+                    "UPDATE plans SET tier = COALESCE(?, tier), email = COALESCE(?, email), detected_renewal = ?, renewal_checked_at = ?,
+                     error = NULL, error_detail = NULL, failures = 0,
                      last_ok_at = ?, last_try_at = ?, next_try_at = ? WHERE id = ?",
                     params![
                         r.tier,
+                        r.account,
                         r.renews_at.map(|t| t.as_second()),
                         r.renew_checked_at.map(|t| t.as_second()),
-                        r.balance.as_ref().map(|b| b.amount),
-                        r.balance.as_ref().map(|b| &b.currency),
                         now.as_second(),
                         now.as_second(),
                         schedule::after_success(now, &r.windows).as_second(),
@@ -403,9 +424,11 @@ fn plan_from_row(row: &Row) -> Result<Plan> {
         renewal: text("renewal")?.and_then(|d| d.parse().ok()),
         cycle: Cycle::parse(&row.get::<_, String>("cycle")?).unwrap_or(Cycle::Monthly),
         price: row.get("price")?,
+        profile: text("profile")?,
+        email: text("email")?,
+        label: text("label")?,
         detected_renewal: time(row, "detected_renewal")?,
         renewal_checked_at: time(row, "renewal_checked_at")?,
-        balance: row.get::<_, Option<f64>>("balance_amount")?.zip(text("balance_currency")?).map(|(amount, currency)| Balance { amount, currency }),
         windows: Vec::new(),
         error: text("error")?.map(|code| FetchError::from_code(&code, detail)),
         last_ok_at: time(row, "last_ok_at")?,

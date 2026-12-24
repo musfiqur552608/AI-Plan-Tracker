@@ -2,7 +2,7 @@
 //! itself, so this program never reads or sends the Claude login token. The plan's
 //! start date comes from the account details Claude Code keeps in `.claude.json`.
 
-use super::{Session, process, profile};
+use super::{Session, process};
 use crate::{
     login::Step,
     model::{FetchError, LimitWindow, Provider, Reading, WindowKind},
@@ -78,6 +78,14 @@ pub struct Renews {
 struct Auth {
     logged_in: bool,
     subscription_type: Option<String>,
+    email: Option<String>,
+}
+
+/// Who is signed in, as Claude Code says it.
+#[derive(Debug, PartialEq)]
+pub struct Signed {
+    pub tier: Option<String>,
+    pub email: Option<String>,
 }
 
 pub fn find() -> Option<PathBuf> {
@@ -98,12 +106,13 @@ fn on_this_pc() -> Option<PathBuf> {
         })
 }
 
-pub async fn fetch() -> Result<Reading, FetchError> {
+/// One account's numbers: the one whose login is in `folder`, or else the PC's own Claude Code's.
+pub async fn fetch(folder: Option<&Path>) -> Result<Reading, FetchError> {
     let exe = find().ok_or(FetchError::NotInstalled)?;
-    let profile = profile::signed_in(Provider::Claude).map(|dir| dir.to_string_lossy().into_owned());
+    let profile = folder.map(|dir| dir.to_string_lossy().into_owned());
     let env: Vec<_> = profile.iter().map(|dir| (PROFILE, dir.as_str())).chain([NO_UPDATES]).collect();
     let auth = process::run(&exe, &["auth", "status", "--json"], &env, TIMEOUT).await?;
-    let tier = parse_auth(&auth.stdout)?;
+    let Signed { tier, email } = parse_auth(&auth.stdout)?;
     let args = [
         "-p", "/usage",
         "--no-session-persistence",
@@ -115,13 +124,13 @@ pub async fn fetch() -> Result<Reading, FetchError> {
     ];
     let usage = process::run(&exe, &args, &env, TIMEOUT).await?;
     let mut reading = parse_usage(&usage.stdout)?;
-    let folder = profile::signed_in(Provider::Claude).unwrap_or_else(process::home);
-    let config = std::fs::read_to_string(folder.join(".claude.json")).unwrap_or_default();
+    let config_dir = folder.map_or_else(process::home, Path::to_path_buf);
+    let config = std::fs::read_to_string(config_dir.join(".claude.json")).unwrap_or_default();
     if let Some(renews) = renewal_from_account(&config, tier.as_deref(), Timestamp::now()) {
         reading.renews_at = Some(renews.at);
         reading.renew_checked_at = renews.checked_at;
     }
-    Ok(Reading { tier, ..reading })
+    Ok(Reading { tier, account: email, ..reading })
 }
 
 /// A paid plan renews every month on the day and hour it started. Claude Code does not
@@ -143,12 +152,11 @@ pub fn renewal_from_account(config: &str, tier: Option<&str>, now: Timestamp) ->
 
 /// Runs the official login. It opens Claude's page in the browser by itself and finishes
 /// when the user has agreed there; some browsers show a code to paste here instead.
-pub async fn login(exe: &Path, session: &mut Session<'_>) -> Result<(), String> {
+pub async fn login(exe: &Path, folder: &Path, session: &mut Session<'_>) -> Result<(), String> {
     let failed = || String::from("Claude-এর login শেষ হয়নি। আবার চেষ্টা করো।");
-    let profile = profile::dir(Provider::Claude);
-    std::fs::create_dir_all(&profile).map_err(|_| failed())?;
+    std::fs::create_dir_all(folder).map_err(|_| failed())?;
     let mut command = process::hidden(exe);
-    command.args(["auth", "login", "--claudeai"]).env(PROFILE, profile).envs([NO_UPDATES]);
+    command.args(["auth", "login", "--claudeai"]).env(PROFILE, folder).envs([NO_UPDATES]);
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -191,19 +199,19 @@ pub fn login_link(output: &str) -> Option<String> {
     link.find(char::is_whitespace).map(|end| link[..end].to_string())
 }
 
-pub async fn logout() {
-    let (Some(exe), Some(dir)) = (find(), profile::signed_in(Provider::Claude)) else { return };
-    let dir = dir.to_string_lossy();
+pub async fn logout(folder: &Path) {
+    let Some(exe) = find() else { return };
+    let dir = folder.to_string_lossy();
     let _ = process::run(&exe, &["auth", "logout"], &[(PROFILE, &*dir), NO_UPDATES], TIMEOUT).await;
 }
 
-pub fn parse_auth(json: &str) -> Result<Option<String>, FetchError> {
+pub fn parse_auth(json: &str) -> Result<Signed, FetchError> {
     let auth: Auth = serde_json::from_str(json)
         .map_err(|_| FetchError::Unexpected("Claude-এর login অবস্থা পড়া যায়নি".into()))?;
     if !auth.logged_in {
         return Err(FetchError::SignInNeeded);
     }
-    Ok(auth.subscription_type.map(|t| super::title_case(&t)))
+    Ok(Signed { tier: auth.subscription_type.map(|t| super::title_case(&t)), email: auth.email })
 }
 
 pub fn parse_usage(jsonl: &str) -> Result<Reading, FetchError> {

@@ -4,7 +4,7 @@ use crate::{
     db::{Db, Plan},
     fmt,
     model::{LimitWindow, WindowKind},
-    view::{self, LOW_PCT, split_name},
+    view::{self, LOW_PCT},
 };
 use jiff::{Timestamp, tz::TimeZone};
 
@@ -62,7 +62,7 @@ pub fn renew_alerts(plans: &[Plan], now: Timestamp, tz: &TimeZone) -> Vec<(Strin
         .iter()
         .filter_map(|plan| {
             let date = view::renewal_date(plan, today, tz)?;
-            let name = split_name(&plan.name).0;
+            let name = view::title(plan, plans);
             let (mark, title) = match today.duration_until(date).as_hours() / 24 {
                 0 => (0, format!("আজ {name} renew")),
                 1..=3 => (3, format!("{name} renew {}, {}", fmt::date_short(date), fmt::days_until(date, today))),

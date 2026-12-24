@@ -1,6 +1,6 @@
 use crate::model::WindowKind;
 use crate::renewal::Cycle;
-use crate::web::forms::{Fields, login_code, parse_manual, parse_price, parse_renewal};
+use crate::web::forms::{Fields, account_label, login_code, parse_manual, parse_price, parse_renewal};
 use jiff::{civil::date, tz::{Offset, TimeZone}};
 
 fn fields(pairs: &[(&str, &str)]) -> Fields {
@@ -69,6 +69,15 @@ fn infinity_and_nan_are_not_amounts() {
 fn a_cleared_renewal_date_removes_it() {
     let (name, renewal, ..) = parse_renewal(&fields(&[("name", "Claude"), ("renewal", "")])).unwrap();
     assert_eq!((name.as_str(), renewal), ("Claude", None));
+}
+
+#[test]
+fn an_account_name_is_trimmed_kept_short_and_left_out_when_blank() {
+    assert_eq!(account_label(&fields(&[("label", "  অফিস ")])).as_deref(), Some("অফিস"));
+    assert_eq!(account_label(&fields(&[("label", "   ")])), None);
+    assert_eq!(account_label(&fields(&[])), None);
+    let long = "ক".repeat(60);
+    assert_eq!(account_label(&fields(&[("label", &long)])).map(|l| l.chars().count()), Some(40));
 }
 
 #[test]

@@ -49,7 +49,6 @@ pub fn of(provider: Provider, name: &str) -> &'static Brand {
         Provider::Claude => &ALL[0],
         Provider::Codex => &ALL[1],
         Provider::Antigravity => &ALL[2],
-        Provider::DeepSeek => &ALL[3],
         Provider::Manual => {
             let name = name.to_lowercase();
             ALL.iter().find(|b| b.names.iter().any(|n| name.contains(n))).unwrap_or(&UNKNOWN)

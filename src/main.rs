@@ -73,6 +73,7 @@ async fn main() {
         }
     };
 
+    providers::profile::settle(&db);
     toast::register();
     let app = app::App::new(db, port);
     let background = app.clone();
@@ -92,10 +93,10 @@ async fn main() {
 async fn check() {
     for provider in Provider::AUTOMATIC {
         println!("{}", provider.default_name());
-        match providers::fetch(provider).await {
+        match providers::fetch(provider, None).await {
             Err(e) => println!("  {}: {e:?}", e.code()),
             Ok(r) => {
-                println!("  tier {:?}, renews {:?}, balance {:?}", r.tier, r.renews_at, r.balance);
+                println!("  tier {:?}, renews {:?}", r.tier, r.renews_at);
                 for w in &r.windows {
                     let (kind, left) = (w.kind.as_str(), w.remaining_pct());
                     println!("  {:<24} {kind:<10} {left:>5.1}% left, resets {:?}", w.group, w.resets_at);

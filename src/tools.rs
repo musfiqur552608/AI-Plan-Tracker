@@ -62,7 +62,7 @@ fn prefix(provider: Provider) -> Option<&'static str> {
         Provider::Claude => Some("claude-"),
         Provider::Codex => Some("codex-app-server-"),
         Provider::Antigravity => Some("agy-"),
-        Provider::DeepSeek | Provider::Manual => None,
+        Provider::Manual => None,
     }
 }
 
@@ -110,7 +110,7 @@ async fn latest(provider: Provider) -> Option<Download> {
         }
         Provider::Codex => codex_download(&text(CODEX).await?),
         Provider::Antigravity => antigravity_download(&text(ANTIGRAVITY).await?),
-        Provider::DeepSeek | Provider::Manual => None,
+        Provider::Manual => None,
     }
 }
 

@@ -42,7 +42,7 @@ impl Size {
 
 pub struct Series {
     pub name: String,
-    /// Picks the colour in the stylesheet: claude, openai, gemini, down, up.
+    /// Picks the colour in the stylesheet: claude, openai, gemini, extra, down, up.
     pub key: &'static str,
     pub points: Vec<(Timestamp, f64)>,
     /// Drawn dashed: where it is heading.

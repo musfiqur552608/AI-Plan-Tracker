@@ -29,6 +29,12 @@ pub fn parse_manual(fields: &Fields, tz: &TimeZone) -> Result<ManualPlan, Vec<Fi
 /// Name, renew date, cycle and price: what an automatic plan lets you change.
 pub type Renewable = (String, Option<Date>, Cycle, Option<f64>);
 
+/// What the owner calls an account; empty means its email shows.
+pub fn account_label(fields: &Fields) -> Option<String> {
+    let label = text(fields, "label");
+    (!label.is_empty()).then(|| label.chars().take(40).collect())
+}
+
 pub fn parse_renewal(fields: &Fields) -> Result<Renewable, Vec<FieldError>> {
     let mut errors = Vec::new();
     let parsed = shared(fields, &mut errors);

@@ -201,6 +201,67 @@ mod through_the_router {
         assert_eq!(crate::order::load(&app.db()), [1, 2]);
     }
 
+    /// Two ChatGPT accounts, the owner calling one "অফিস" and the other "বাড়ি".
+    fn two_accounts(app: &App) {
+        use crate::model::Provider;
+        for label in ["অফিস", "বাড়ি"] {
+            let id = app.db().add_account(Provider::Codex, None).unwrap();
+            app.db().set_label(id, Some(label)).unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn account_changes_refuse_foreign_forms() {
+        let app = App::new(Db::in_memory(), 4780);
+        two_accounts(&app);
+        let paths = ["/connect/codex/login", "/connect/codex/pc", "/plans/1/login", "/plans/1/check", "/plans/1/disconnect", "/logins/codex/cancel", "/logins/1/code", "/plans/1"];
+        for path in paths {
+            let response = router(app.clone()).oneshot(form(path, "https://evil.example", "code=abc&label=x")).await.unwrap();
+            assert_eq!(response.status(), StatusCode::FORBIDDEN, "{path}");
+        }
+        assert_eq!(app.db().plans().unwrap().len(), 2);
+        assert_eq!(app.db().plan(1).unwrap().unwrap().label.as_deref(), Some("অফিস"));
+    }
+
+    #[tokio::test]
+    async fn the_connect_page_lists_each_account() {
+        let app = App::new(Db::in_memory(), 4780);
+        two_accounts(&app);
+        let body = page(&app, "/connect").await;
+        for id in [1, 2] {
+            assert!(body.contains(&format!("id=\"plan-{id}\"")), "account {id} has its own place");
+            assert!(body.contains(&format!("action=\"/plans/{id}/disconnect\"")), "account {id} can be removed");
+        }
+        assert!(body.contains("অফিস") && body.contains("বাড়ি"));
+        assert!(body.contains("action=\"/connect/codex/login\""));
+        assert!(body.contains("আরেকটা অ্যাকাউন্ট যোগ করো"));
+        assert!(body.contains("action=\"/connect/claude/login\""), "a service with no account offers its first");
+    }
+
+    #[tokio::test]
+    async fn the_connect_page_says_why_the_pcs_login_was_not_added() {
+        let app = App::new(Db::in_memory(), 4780);
+        assert!(page(&app, "/connect?same=codex").await.contains("আগে থেকেই তালিকায় আছে"));
+        let out = page(&app, "/connect?out=claude").await;
+        assert!(out.contains("Claude Code-এর login কাজ করছে না"));
+        assert!(!out.contains("আগে থেকেই তালিকায় আছে"));
+        assert!(out.contains("data-src=\"/connect?out=claude\""), "the page redrawing itself keeps the message");
+        assert!(!page(&app, "/connect").await.contains("login কাজ করছে না"));
+    }
+
+    #[tokio::test]
+    async fn an_account_name_is_saved_from_the_form() {
+        let app = App::new(Db::in_memory(), 4780);
+        two_accounts(&app);
+        let save = |label: &str| form("/plans/2", "http://127.0.0.1:4780", &format!("name=ChatGPT&label={label}&renewal=&cycle=monthly&price="));
+        let response = router(app.clone()).oneshot(save("%E0%A6%B6%E0%A6%96")).await.unwrap();
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+        assert_eq!(app.db().plan(2).unwrap().unwrap().label.as_deref(), Some("শখ"));
+        assert!(page(&app, "/plans/2").await.contains("value=\"শখ\""), "the form shows it back");
+        router(app.clone()).oneshot(save("")).await.unwrap();
+        assert_eq!(app.db().plan(2).unwrap().unwrap().label, None, "a blank name goes back to the email");
+    }
+
     #[tokio::test]
     async fn arranging_shows_the_move_buttons_only_when_asked() {
         let app = App::new(Db::in_memory(), 4780);

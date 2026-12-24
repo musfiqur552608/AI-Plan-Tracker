@@ -1,4 +1,4 @@
-use crate::fmt::{ago, bn, clock, date_short, days_until, genitive, left, money, percent, until};
+use crate::fmt::{ago, bn, clock, date_short, days_until, genitive, left, percent, until};
 use jiff::{Timestamp, civil::date, tz::{Offset, TimeZone}};
 
 fn at(second: i64) -> Timestamp {
@@ -50,13 +50,6 @@ fn clock_uses_local_time() {
     let dhaka = TimeZone::fixed(Offset::constant(6));
     assert_eq!(clock("2026-12-17T19:40:00Z".parse().unwrap(), &dhaka), "1:40\u{a0}am");
     assert_eq!(clock("2026-12-17T06:05:00Z".parse().unwrap(), &dhaka), "12:05\u{a0}pm");
-}
-
-#[test]
-fn balances() {
-    assert_eq!(money(4.2, "USD"), "$4.20");
-    assert_eq!(money(30.0, "CNY"), "¥30.00");
-    assert_eq!(money(1.5, "EUR"), "1.50 EUR");
 }
 
 #[test]

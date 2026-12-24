@@ -63,31 +63,48 @@ fn on_this_pc() -> Option<PathBuf> {
     })
 }
 
-pub async fn fetch() -> Result<Reading, FetchError> {
+/// How to run `agy` for one account. Antigravity keeps one login per PC, in Windows Credential
+/// Manager. With its home moved to the account's folder and file token storage forced, it keeps
+/// that account's login, and all the rest, in the folder instead, and leaves the PC's own alone.
+pub fn env(folder: Option<&Path>) -> Vec<(&'static str, String)> {
+    let mut env = vec![(NO_UPDATES.0, NO_UPDATES.1.to_string())];
+    if let Some(dir) = folder {
+        env.push(("USERPROFILE", dir.display().to_string()));
+        env.push(("AGY_CLI_FORCE_FILE_TOKEN_STORAGE", "true".into()));
+    }
+    env
+}
+
+/// One account's numbers: the one whose login is in `folder`, or else the PC's own Antigravity's.
+pub async fn fetch(folder: Option<&Path>) -> Result<Reading, FetchError> {
     let exe = find().ok_or(FetchError::NotInstalled)?;
-    let out = process::run(&exe, &["usage", "--json"], &[NO_UPDATES], TIMEOUT).await?;
+    let env = env(folder);
+    let env: Vec<_> = env.iter().map(|(name, value)| (*name, value.as_str())).collect();
+    let out = process::run(&exe, &["usage", "--json"], &env, TIMEOUT).await?;
     if !out.success {
         return Err(classify_failure(&format!("{}\n{}", out.stdout, out.stderr)));
     }
     parse_usage(&out.stdout)
 }
 
-/// Asks Antigravity's own agent protocol to sign in. It opens Google's page by itself.
-/// The login is shared with any Antigravity on this PC; it keeps only one.
-pub async fn login(exe: &Path, session: &mut Session<'_>) -> Result<(), String> {
+/// Asks Antigravity's own agent protocol to sign in, into the account's folder. It opens
+/// Google's page by itself.
+pub async fn login(exe: &Path, folder: &Path, session: &mut Session<'_>) -> Result<(), String> {
+    let failed = || String::from("Google-এর login শেষ হয়নি। আবার চেষ্টা করো।");
+    std::fs::create_dir_all(folder).map_err(|_| failed())?;
     (session.report)(Step::Browser { link: None, takes_code: false, code_refused: false });
-    let agreed = talk(exe, "authenticate", json!({"methodId": "oauth-personal"})).await;
-    if agreed == Some(true) { Ok(()) } else { Err("Google-এর login শেষ হয়নি। আবার চেষ্টা করো।".into()) }
+    let agreed = talk(exe, folder, "authenticate", json!({"methodId": "oauth-personal"})).await;
+    if agreed == Some(true) { Ok(()) } else { Err(failed()) }
 }
 
-pub async fn logout() {
+pub async fn logout(folder: &Path) {
     let Some(exe) = find() else { return };
-    let _ = tokio::time::timeout(TIMEOUT, talk(&exe, "logout", json!({}))).await;
+    let _ = tokio::time::timeout(TIMEOUT, talk(&exe, folder, "logout", json!({}))).await;
 }
 
-async fn talk(exe: &Path, method: &str, params: Value) -> Option<bool> {
+async fn talk(exe: &Path, folder: &Path, method: &str, params: Value) -> Option<bool> {
     let mut command = process::hidden(exe);
-    command.arg("acp").envs([NO_UPDATES]);
+    command.arg("acp").envs(env(Some(folder)));
     let spawned = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
     let mut child = spawned.ok()?;
     let mut stdin = child.stdin.take()?;

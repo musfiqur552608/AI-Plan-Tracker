@@ -1,7 +1,7 @@
 use crate::db::Plan;
-use crate::model::{Balance, FetchError, LimitWindow, Provider, WindowKind};
+use crate::model::{FetchError, LimitWindow, Provider, WindowKind};
 use crate::renewal::Cycle;
-use crate::view::{Level, Renewal, dial_end, plan_view, renewals, split_name, summary};
+use crate::view::{Level, Renewal, account, dial_end, plan_view, renewals, same_account, split_name, summary, title};
 use jiff::{Timestamp, civil::date, tz::{Offset, TimeZone}};
 
 const NOW: &str = "2026-12-17T16:30:00Z"; // 10:30 pm in Dhaka
@@ -23,15 +23,65 @@ fn plan(provider: Provider, windows: Vec<LimitWindow>) -> Plan {
         renewal: None,
         cycle: Cycle::Monthly,
         price: None,
+        profile: None,
+        email: None,
+        label: None,
         detected_renewal: None,
         renewal_checked_at: None,
-        balance: None,
         windows,
         error: None,
         last_ok_at: Some(ts("2026-12-17T16:28:00Z")),
         last_try_at: Some(ts("2026-12-17T16:28:00Z")),
         next_try_at: None,
     }
+}
+
+#[test]
+fn one_account_is_just_the_service() {
+    let only = Plan { email: Some("me@example.com".into()), ..codex() };
+    let plans = [claude(), Plan { id: 2, ..only.clone() }];
+    assert_eq!(title(&plans[0], &plans), "Claude");
+    assert_eq!(title(&plans[1], &plans), "ChatGPT");
+    assert_eq!(account(&plans[0], &plans), None, "nothing to tell it by");
+    assert_eq!(account(&plans[1], &plans).as_deref(), Some("me@example.com"), "but its email still shows on the card");
+    let typed = Plan { id: 3, provider: Provider::Manual, name: "Perplexity (Pro)".into(), ..claude() };
+    let alone = std::slice::from_ref(&typed);
+    assert_eq!((title(&typed, alone), account(&typed, alone)), ("Perplexity".into(), None));
+}
+
+#[test]
+fn two_accounts_are_named_by_label_then_email_then_number() {
+    let plans = [
+        Plan { id: 4, label: Some("অফিস".into()), email: Some("work@example.com".into()), ..codex() },
+        Plan { id: 9, email: Some("me@example.com".into()), ..codex() },
+        Plan { id: 12, ..codex() },
+        Plan { id: 2, ..claude() },
+    ];
+    let titles: Vec<_> = plans.iter().map(|p| title(p, &plans)).collect();
+    assert_eq!(titles, ["ChatGPT (অফিস)", "ChatGPT (me)", "ChatGPT ৩", "Claude"]);
+    let accounts: Vec<_> = plans.iter().map(|p| account(p, &plans)).collect();
+    assert_eq!(accounts, [Some("অফিস".into()), Some("me@example.com".into()), Some("অ্যাকাউন্ট ৩".into()), None]);
+}
+
+#[test]
+fn the_headline_names_the_account() {
+    let mut home = Plan { id: 1, label: Some("বাসা".into()), ..codex() };
+    home.windows[1].remaining = 60.0;
+    let office = Plan { id: 2, label: Some("অফিস".into()), ..codex() };
+    let s = summary(&[office, home], ts(NOW), &dhaka());
+    assert_eq!(s.best, Some(("ChatGPT (বাসা)".into(), "60%".into())));
+}
+
+#[test]
+fn same_account_finds_the_card_with_that_email() {
+    let home = Plan { id: 1, email: Some("Me@Example.com".into()), ..plan(Provider::Codex, vec![]) };
+    let office = Plan { id: 2, email: Some("work@example.com".into()), ..plan(Provider::Codex, vec![]) };
+    let claude = Plan { id: 3, email: Some("me@example.com".into()), ..plan(Provider::Claude, vec![]) };
+    let plans = [home, office, claude];
+    assert_eq!(same_account(&plans, Provider::Codex, "me@example.com", None).map(|p| p.id), Some(1), "case does not matter");
+    assert_eq!(same_account(&plans, Provider::Codex, "me@example.com", Some(1)).map(|p| p.id), None, "signing in again is not a clash");
+    assert_eq!(same_account(&plans, Provider::Antigravity, "me@example.com", None).map(|p| p.id), None, "other services do not count");
+    assert_eq!(same_account(&plans, Provider::Codex, "new@example.com", None).map(|p| p.id), None);
 }
 
 fn claude() -> Plan {
@@ -217,18 +267,14 @@ fn a_renewal_within_three_days_is_marked_soon() {
 }
 
 #[test]
-fn a_missing_renewal_date_is_asked_for_except_where_there_is_none() {
+fn a_missing_renewal_date_is_asked_for() {
     assert_eq!(plan_view(&claude(), ts(NOW), &dhaka()).renewal, Renewal::Missing);
-    let mut d = plan(Provider::DeepSeek, vec![]);
-    d.balance = Some(Balance { amount: 4.2, currency: "USD".into() });
-    let v = plan_view(&d, ts(NOW), &dhaka());
-    assert_eq!((v.renewal, v.balance.as_deref()), (Renewal::NotApplicable, Some("$4.20")));
 }
 
 #[test]
 fn the_summary_names_the_usable_service_with_the_most_left() {
     let mut tired = claude();
-    tired.name = "Other".into();
+    (tired.id, tired.provider, tired.name) = (2, Provider::Manual, "Other".into());
     tired.windows[0].remaining = 20.0;
     let s = summary(&[codex(), tired, claude()], ts(NOW), &dhaka());
     assert_eq!(s.best, Some(("Claude".into(), "87%".into())), "codex is blocked by its week");
@@ -237,7 +283,7 @@ fn the_summary_names_the_usable_service_with_the_most_left() {
 #[test]
 fn the_summary_judges_a_service_by_its_tightest_limit() {
     let mut week_low = claude();
-    week_low.name = "WeekLow".into();
+    (week_low.id, week_low.provider, week_low.name) = (2, Provider::Manual, "WeekLow".into());
     week_low.windows[0].remaining = 100.0;
     week_low.windows[1].remaining = 10.0;
     let s = summary(&[week_low, claude()], ts(NOW), &dhaka());
@@ -288,7 +334,7 @@ fn when_nothing_is_usable_the_summary_says_what_opens_first() {
     later.windows[1].resets_at = Some(ts("2026-12-20T07:56:00Z"));
     let s = summary(&[later, Plan { id: 2, ..codex() }], ts(NOW), &dhaka());
     assert_eq!(s.best, None);
-    assert_eq!(s.opens_next, Some(("ChatGPT (Codex)".into(), "১৯ ডিসে, 1:56\u{a0}pm".into())));
+    assert_eq!(s.opens_next, Some(("ChatGPT ২".into(), "১৯ ডিসে, 1:56\u{a0}pm".into())), "the second ChatGPT account");
 }
 
 #[test]
@@ -298,10 +344,9 @@ fn renewals_come_soonest_first_and_unknown_last() {
     let mut b = codex();
     b.detected_renewal = Some(ts("2026-12-15T16:40:22Z"));
     let c = plan(Provider::Antigravity, vec![]);
-    let d = plan(Provider::DeepSeek, vec![]);
-    let plans = [a, d, c, b];
+    let plans = [a, c, b];
     let order: Vec<_> = renewals(&plans, ts(NOW), &dhaka()).into_iter().map(|(p, _)| p.provider).collect();
-    assert_eq!(order, [Provider::Codex, Provider::Claude, Provider::Antigravity], "a prepaid balance never renews");
+    assert_eq!(order, [Provider::Codex, Provider::Claude, Provider::Antigravity]);
 }
 
 #[test]

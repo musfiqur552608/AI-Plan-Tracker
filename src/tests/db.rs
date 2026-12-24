@@ -1,5 +1,5 @@
 use crate::db::{Db, HistoryPoint, ManualPlan, SpeedResult};
-use crate::model::{Balance, FetchError, LimitWindow, Provider, Reading, WindowKind};
+use crate::model::{FetchError, LimitWindow, Provider, Reading, WindowKind};
 use crate::renewal::Cycle;
 use jiff::{Timestamp, civil::date};
 
@@ -14,7 +14,7 @@ fn reading(week_left: f64) -> Reading {
             LimitWindow::percent("", WindowKind::FiveHour, 87.0, Some(at(9_000))),
             LimitWindow::percent("Opus", WindowKind::Weekly, week_left, None),
         ],
-        balance: Some(Balance { amount: 4.2, currency: "USD".into() }),
+        account: None,
         renews_at: Some(at(50_000)),
         renew_checked_at: Some(at(40_000)),
     }
@@ -23,11 +23,11 @@ fn reading(week_left: f64) -> Reading {
 #[test]
 fn a_reading_comes_back_exactly_as_saved() {
     let db = Db::in_memory();
-    let id = db.add_automatic(Provider::Claude).unwrap();
+    let id = db.add_account(Provider::Claude, None).unwrap();
     db.record(id, at(1_000), &Ok(reading(60.0))).unwrap();
     let p = db.plan(id).unwrap().unwrap();
     let want = reading(60.0);
-    assert_eq!((p.tier, p.windows, p.balance), (want.tier, want.windows, want.balance));
+    assert_eq!((p.tier, p.windows), (want.tier, want.windows));
     assert_eq!((p.detected_renewal, p.renewal_checked_at), (want.renews_at, want.renew_checked_at));
     assert_eq!((p.error, p.last_ok_at), (None, Some(at(1_000))));
 }
@@ -35,7 +35,7 @@ fn a_reading_comes_back_exactly_as_saved() {
 #[test]
 fn a_new_reading_replaces_limits_the_provider_no_longer_sends() {
     let db = Db::in_memory();
-    let id = db.add_automatic(Provider::Claude).unwrap();
+    let id = db.add_account(Provider::Claude, None).unwrap();
     db.record(id, at(1_000), &Ok(reading(60.0))).unwrap();
     let only_week = Reading { windows: vec![LimitWindow::percent("", WindowKind::Weekly, 50.0, None)], ..Reading::default() };
     db.record(id, at(2_000), &Ok(only_week.clone())).unwrap();
@@ -45,7 +45,7 @@ fn a_new_reading_replaces_limits_the_provider_no_longer_sends() {
 #[test]
 fn a_failed_fetch_keeps_the_last_known_numbers_and_their_age() {
     let db = Db::in_memory();
-    let id = db.add_automatic(Provider::Claude).unwrap();
+    let id = db.add_account(Provider::Claude, None).unwrap();
     db.record(id, at(1_000), &Ok(reading(60.0))).unwrap();
     db.record(id, at(5_000), &Err(FetchError::Throttled)).unwrap();
     let p = db.plan(id).unwrap().unwrap();
@@ -57,7 +57,7 @@ fn a_failed_fetch_keeps_the_last_known_numbers_and_their_age() {
 #[test]
 fn an_unexpected_error_keeps_its_explanation() {
     let db = Db::in_memory();
-    let id = db.add_automatic(Provider::Codex).unwrap();
+    let id = db.add_account(Provider::Codex, None).unwrap();
     let error = FetchError::Unexpected("গঠন বদলে গেছে".into());
     db.record(id, at(1_000), &Err(error.clone())).unwrap();
     assert_eq!(db.plan(id).unwrap().unwrap().error, Some(error));
@@ -66,7 +66,7 @@ fn an_unexpected_error_keeps_its_explanation() {
 #[test]
 fn being_offline_does_not_count_against_the_service() {
     let db = Db::in_memory();
-    let id = db.add_automatic(Provider::Claude).unwrap();
+    let id = db.add_account(Provider::Claude, None).unwrap();
     for _ in 0..5 {
         db.record(id, at(0), &Err(FetchError::Offline)).unwrap();
     }
@@ -77,7 +77,7 @@ fn being_offline_does_not_count_against_the_service() {
 #[test]
 fn success_after_failures_clears_the_error_and_the_backoff() {
     let db = Db::in_memory();
-    let id = db.add_automatic(Provider::Claude).unwrap();
+    let id = db.add_account(Provider::Claude, None).unwrap();
     for t in [1_000, 2_000, 3_000] {
         db.record(id, at(t), &Err(FetchError::Offline)).unwrap();
     }
@@ -88,11 +88,57 @@ fn success_after_failures_clears_the_error_and_the_backoff() {
 }
 
 #[test]
-fn adding_the_same_service_twice_gives_one_plan() {
+fn two_accounts_of_one_service_live_side_by_side() {
     let db = Db::in_memory();
-    let a = db.add_automatic(Provider::Codex).unwrap();
-    assert_eq!(db.add_automatic(Provider::Codex).unwrap(), a);
-    assert_eq!(db.plans().unwrap().len(), 1);
+    let home = db.add_account(Provider::Codex, None).unwrap();
+    let office = db.add_account(Provider::Codex, Some("codex-1")).unwrap();
+    assert_ne!(home, office);
+    let plans = db.plans().unwrap();
+    let folders: Vec<_> = plans.iter().map(|p| (p.provider, p.name.as_str(), p.profile.as_deref())).collect();
+    assert_eq!(folders, [(Provider::Codex, "ChatGPT (Codex)", None), (Provider::Codex, "ChatGPT (Codex)", Some("codex-1"))]);
+    db.set_profile(home, Some("codex-2")).unwrap();
+    assert_eq!(db.plan(home).unwrap().unwrap().profile.as_deref(), Some("codex-2"));
+}
+
+#[test]
+fn an_old_file_with_one_card_per_service_takes_a_second() {
+    let conn = rusqlite::Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE plans (id INTEGER PRIMARY KEY, provider TEXT NOT NULL, name TEXT NOT NULL, tier TEXT, renewal TEXT,
+            cycle TEXT NOT NULL DEFAULT 'monthly', detected_renewal INTEGER, renewal_checked_at INTEGER, balance_amount REAL,
+            balance_currency TEXT, error TEXT, error_detail TEXT, failures INTEGER NOT NULL DEFAULT 0, last_ok_at INTEGER,
+            last_try_at INTEGER, next_try_at INTEGER, price REAL);
+         CREATE UNIQUE INDEX one_per_service ON plans(provider) WHERE provider <> 'manual';
+         INSERT INTO plans (provider, name) VALUES ('claude', 'Claude');",
+    )
+    .unwrap();
+    let db = Db::from_connection(conn).unwrap();
+    db.add_account(Provider::Claude, Some("claude-1")).unwrap();
+    let plans = db.plans().unwrap();
+    assert_eq!(plans.iter().map(|p| p.profile.as_deref()).collect::<Vec<_>>(), [None, Some("claude-1")]);
+}
+
+#[test]
+fn a_reading_keeps_the_email_and_a_failure_keeps_it_too() {
+    let db = Db::in_memory();
+    let id = db.add_account(Provider::Claude, None).unwrap();
+    let signed = Reading { account: Some("me@example.com".into()), ..reading(60.0) };
+    db.record(id, at(1_000), &Ok(signed)).unwrap();
+    db.record(id, at(2_000), &Ok(reading(50.0))).unwrap();
+    db.record(id, at(3_000), &Err(FetchError::SignInNeeded)).unwrap();
+    assert_eq!(db.plan(id).unwrap().unwrap().email.as_deref(), Some("me@example.com"));
+}
+
+#[test]
+fn the_label_is_the_owners_own() {
+    let db = Db::in_memory();
+    let id = db.add_account(Provider::Codex, None).unwrap();
+    db.set_label(id, Some("অফিস")).unwrap();
+    db.record(id, at(1_000), &Ok(Reading { account: Some("me@example.com".into()), ..reading(60.0) })).unwrap();
+    let p = db.plan(id).unwrap().unwrap();
+    assert_eq!((p.label.as_deref(), p.email.as_deref()), (Some("অফিস"), Some("me@example.com")));
+    db.set_label(id, None).unwrap();
+    assert_eq!(db.plan(id).unwrap().unwrap().label, None);
 }
 
 fn manual() -> ManualPlan {
@@ -126,7 +172,7 @@ fn a_manual_plan_can_be_saved_edited_and_deleted() {
 #[test]
 fn a_renewal_date_typed_for_an_automatic_plan_survives_the_next_fetch() {
     let db = Db::in_memory();
-    let id = db.add_automatic(Provider::Claude).unwrap();
+    let id = db.add_account(Provider::Claude, None).unwrap();
     db.set_renewal(id, "Claude", Some(date(2027, 1, 4)), Cycle::Monthly).unwrap();
     db.record(id, at(1_000), &Ok(reading(60.0))).unwrap();
     let p = db.plan(id).unwrap().unwrap();
@@ -191,9 +237,25 @@ fn an_old_database_gains_the_new_parts_and_keeps_its_rows() {
 }
 
 #[test]
+fn a_deepseek_row_from_before_becomes_hand_written() {
+    let conn = rusqlite::Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE plans (id INTEGER PRIMARY KEY, provider TEXT NOT NULL, name TEXT NOT NULL, tier TEXT, renewal TEXT,
+            cycle TEXT NOT NULL DEFAULT 'monthly', detected_renewal INTEGER, renewal_checked_at INTEGER, balance_amount REAL,
+            balance_currency TEXT, error TEXT, error_detail TEXT, failures INTEGER NOT NULL DEFAULT 0, last_ok_at INTEGER,
+            last_try_at INTEGER, next_try_at INTEGER);
+         INSERT INTO plans (provider, name, balance_amount, balance_currency) VALUES ('deepseek', 'DeepSeek', 4.2, 'USD');",
+    )
+    .unwrap();
+    let db = Db::from_connection(conn).unwrap();
+    let plans = db.plans().unwrap();
+    assert_eq!((plans[0].provider, plans[0].name.as_str()), (Provider::Manual, "DeepSeek"));
+}
+
+#[test]
 fn history_comes_back_oldest_first_and_prunes() {
     let db = Db::in_memory();
-    let id = db.add_automatic(Provider::Claude).unwrap();
+    let id = db.add_account(Provider::Claude, None).unwrap();
     db.add_history(id, at(2_000), &reading(50.0).windows).unwrap();
     db.add_history(id, at(1_000), &reading(60.0).windows).unwrap();
     let points = db.history_since(at(0)).unwrap();
@@ -234,8 +296,8 @@ fn settings_round_trip() {
 #[test]
 fn a_price_is_kept_per_plan() {
     let db = Db::in_memory();
-    let claude = db.add_automatic(Provider::Claude).unwrap();
-    let codex = db.add_automatic(Provider::Codex).unwrap();
+    let claude = db.add_account(Provider::Claude, None).unwrap();
+    let codex = db.add_account(Provider::Codex, None).unwrap();
     let typed = db.save_manual(None, &ManualPlan { price: Some(2_400.0), ..manual() }).unwrap();
     db.set_price(claude, Some(20.0)).unwrap();
     db.record(claude, at(1_000), &Ok(reading(60.0))).unwrap();

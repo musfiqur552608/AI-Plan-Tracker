@@ -67,7 +67,6 @@ pub struct Note {
 
 #[derive(Debug, PartialEq)]
 pub enum Renewal {
-    NotApplicable,
     Missing,
     On { date: String, when: String, soon: bool, past: bool, hint: Option<String> },
 }
@@ -76,7 +75,6 @@ pub struct PlanView {
     pub rows: Vec<Row>,
     /// The row that says how usable the plan is.
     pub lead: usize,
-    pub balance: Option<String>,
     pub note: Option<Note>,
     pub renewal: Renewal,
     pub loading: bool,
@@ -122,7 +120,6 @@ pub fn plan_view(plan: &Plan, now: Timestamp, tz: &TimeZone) -> PlanView {
     PlanView {
         rows,
         lead,
-        balance: plan.balance.as_ref().map(|b| fmt::money(b.amount, &b.currency)),
         note: note(plan, now),
         renewal: renewal(plan, now, tz),
         loading: plan.provider != Provider::Manual && plan.last_try_at.is_none(),
@@ -144,6 +141,47 @@ fn left(windows: &[&LimitWindow], now: Timestamp) -> f64 {
     known.min_by(f64::total_cmp).unwrap_or(-1.0)
 }
 
+/// What the owner calls a plan where it stands alone: "ChatGPT" for the only ChatGPT account,
+/// "ChatGPT (অফিস)" or "ChatGPT (me)" beside another, and "Gemini ২" when nothing else tells it apart.
+pub fn title(plan: &Plan, plans: &[Plan]) -> String {
+    let service = split_name(&plan.name).0;
+    if plan.provider == Provider::Manual || siblings(plan, plans) < 2 {
+        return service.to_string();
+    }
+    match plan.label.as_deref().or(plan.email.as_deref()) {
+        // An email is long; the part before "@" is what tells two apart.
+        Some(named) => format!("{service} ({})", named.split('@').next().unwrap_or(named)),
+        None => format!("{service} {}", fmt::bn(place(plan, plans))),
+    }
+}
+
+/// Which account a card is, said in full on the card: the owner's name for it, else its email,
+/// else "অ্যাকাউন্ট ২" beside another account of the same service.
+pub fn account(plan: &Plan, plans: &[Plan]) -> Option<String> {
+    if plan.provider == Provider::Manual {
+        return None;
+    }
+    let named = plan.label.clone().or_else(|| plan.email.clone());
+    named.or_else(|| (siblings(plan, plans) > 1).then(|| format!("অ্যাকাউন্ট {}", fmt::bn(place(plan, plans)))))
+}
+
+/// How many accounts of this plan's service there are, itself included.
+fn siblings(plan: &Plan, plans: &[Plan]) -> usize {
+    plans.iter().filter(|p| p.provider == plan.provider && p.id != plan.id).count() + 1
+}
+
+/// The account's place among its service's, oldest first, from 1.
+fn place(plan: &Plan, plans: &[Plan]) -> i64 {
+    plans.iter().filter(|p| p.provider == plan.provider && p.id < plan.id).count() as i64 + 1
+}
+
+/// The card already showing this account, apart from `except` (an account signing in again).
+pub fn same_account<'a>(plans: &'a [Plan], provider: Provider, email: &str, except: Option<i64>) -> Option<&'a Plan> {
+    plans.iter().find(|p| {
+        p.provider == provider && Some(p.id) != except && p.email.as_deref().is_some_and(|e| e.eq_ignore_ascii_case(email))
+    })
+}
+
 /// "ChatGPT (Codex)" is ChatGPT, of which only Codex is covered.
 pub fn split_name(name: &str) -> (&str, Option<&str>) {
     match name.strip_suffix(')').and_then(|n| n.split_once(" (")) {
@@ -163,7 +201,6 @@ pub fn dial_end(speeds: [f64; 2], link: Option<f64>) -> f64 {
 pub fn renewals<'a>(plans: &'a [Plan], now: Timestamp, tz: &TimeZone) -> Vec<(&'a Plan, Renewal)> {
     let today = now.to_zoned_datetime(tz.clone()).date();
     let mut known: Vec<_> = plans.iter().map(|p| (renewal_date(p, today, tz), p, renewal(p, now, tz))).collect();
-    known.retain(|(.., renewal)| *renewal != Renewal::NotApplicable);
     known.sort_by_key(|(date, ..)| date.unwrap_or(Date::MAX));
     known.into_iter().map(|(_, plan, renewal)| (plan, renewal)).collect()
 }
@@ -185,8 +222,8 @@ pub fn summary(plans: &[Plan], now: Timestamp, tz: &TimeZone) -> Summary {
         }
     }
     Summary {
-        opens_next: opens.filter(|_| best.is_none()).map(|(p, at)| (p.name.clone(), moment(at, now, tz))),
-        best: best.map(|(p, pct)| (p.name.clone(), fmt::percent(pct))),
+        opens_next: opens.filter(|_| best.is_none()).map(|(p, at)| (title(p, plans), moment(at, now, tz))),
+        best: best.map(|(p, pct)| (title(p, plans), fmt::percent(pct))),
     }
 }
 
@@ -245,7 +282,7 @@ fn note(plan: &Plan, now: Timestamp) -> Option<Note> {
         return None;
     }
     let old = plan.last_ok_at.filter(|at| *at + FRESH_FOR < now).map(|at| format!("{}র তথ্য।", fmt::ago(at, now)));
-    let reason = plan.error.as_ref().map(|e| explain(plan.provider, e));
+    let reason = plan.error.as_ref().map(explain);
     let text = match (old, reason) {
         (None, None) => return None,
         (Some(old), Some(reason)) => format!("{old} {reason}"),
@@ -255,13 +292,12 @@ fn note(plan: &Plan, now: Timestamp) -> Option<Note> {
     Some(Note { text, needs_setup })
 }
 
-fn explain(provider: Provider, error: &FetchError) -> String {
-    match (provider, error) {
-        (Provider::DeepSeek, FetchError::SignInNeeded) => "API key দরকার।".into(),
-        (_, FetchError::SignInNeeded | FetchError::NotInstalled) => "Login দরকার।".into(),
-        (_, FetchError::Throttled) => "ওদের সার্ভার এখন সংখ্যা দিচ্ছে না। একটু পরে নিজে থেকেই আবার চেষ্টা হবে।".into(),
-        (_, FetchError::Offline) => "ইন্টারনেট পাওয়া যায়নি। একটু পরে নিজে থেকেই আবার চেষ্টা হবে।".into(),
-        (_, FetchError::Unexpected(text)) => format!("{}।", text.trim_end_matches('।')),
+fn explain(error: &FetchError) -> String {
+    match error {
+        FetchError::SignInNeeded | FetchError::NotInstalled => "Login দরকার।".into(),
+        FetchError::Throttled => "ওদের সার্ভার এখন সংখ্যা দিচ্ছে না। একটু পরে নিজে থেকেই আবার চেষ্টা হবে।".into(),
+        FetchError::Offline => "ইন্টারনেট পাওয়া যায়নি। একটু পরে নিজে থেকেই আবার চেষ্টা হবে।".into(),
+        FetchError::Unexpected(text) => format!("{}।", text.trim_end_matches('।')),
     }
 }
 
@@ -275,7 +311,7 @@ pub fn renewal_date(plan: &Plan, today: Date, tz: &TimeZone) -> Option<Date> {
 fn renewal(plan: &Plan, now: Timestamp, tz: &TimeZone) -> Renewal {
     let today = now.to_zoned_datetime(tz.clone()).date();
     let Some(date) = renewal_date(plan, today, tz) else {
-        return if plan.provider == Provider::DeepSeek { Renewal::NotApplicable } else { Renewal::Missing };
+        return Renewal::Missing;
     };
     let days = today.duration_until(date).as_hours() / 24;
     let hint = (days < 0 && plan.renewal.is_none()).then(|| {

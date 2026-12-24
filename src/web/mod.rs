@@ -5,10 +5,11 @@ pub mod guard;
 pub mod pages;
 
 use crate::{
-    app::{App, Event},
+    app::{App, Event, PcLogin},
+    login::Who,
     model::Provider,
     brand,
-    providers::{self, deepseek, profile},
+    providers,
     alerts, autostart, order,
     settings::{self, Currency, Settings},
 };
@@ -38,17 +39,18 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/refresh", post(refresh))
         .route("/speed", get(speed).post(measure))
         .route("/connect", get(connect))
-        .route("/connect/{provider}", post(check))
         .route("/connect/{provider}/login", post(login))
-        .route("/connect/{provider}/cancel", post(cancel_login))
-        .route("/connect/{provider}/code", post(login_code))
-        .route("/connect/{provider}/disconnect", post(disconnect))
-        .route("/connect/deepseek/key", post(save_key))
+        .route("/connect/{provider}/pc", post(use_pc))
+        .route("/logins/{who}/cancel", post(cancel_login))
+        .route("/logins/{who}/code", post(login_code))
         .route("/renewals", get(renewals))
         .route("/plans", post(create))
         .route("/plans/new", get(new_plan))
         .route("/plans/{id}", get(edit_plan).post(save_plan))
         .route("/plans/{id}/delete", post(delete_plan))
+        .route("/plans/{id}/login", post(login_again))
+        .route("/plans/{id}/check", post(check))
+        .route("/plans/{id}/disconnect", post(disconnect))
         .route("/settings", get(settings_page).post(save_settings))
         .route("/settings/sample", post(send_sample))
         .route("/quit", post(quit))
@@ -130,17 +132,18 @@ async fn measure(State(app): Shared) -> Redirect {
     Redirect::to("/speed")
 }
 
-async fn connect(State(app): Shared) -> Html {
-    connect_page(&app, None).await
-}
-
-async fn connect_page(app: &App, key_error: Option<&str>) -> Html {
+/// `same` names a service whose PC login turned out to be an account already on the list, `out`
+/// one whose PC program is not signed in.
+async fn connect(State(app): Shared, Query(asked): Query<Fields>) -> Html {
+    let same = asked.get("same").and_then(|name| Provider::parse(name));
+    let out = asked.get("out").and_then(|name| Provider::parse(name));
     let mut services = Vec::new();
     for provider in Provider::AUTOMATIC {
         let ready = providers::is_available(provider).await;
-        services.push(pages::Service { provider, ready, own_login: profile::signed_in(provider).is_some() });
+        let on_pc = providers::on_this_pc(provider).await;
+        services.push(pages::Service { provider, ready, on_pc, same: same == Some(provider), out: out == Some(provider) });
     }
-    pages::connect(app, &services, key_error, Timestamp::now())
+    pages::connect(&app, &services, Timestamp::now())
 }
 
 async fn renewals(State(app): Shared) -> Html {
@@ -151,56 +154,67 @@ fn service(name: &str) -> Result<Provider, StatusCode> {
     Provider::parse(name).filter(|p| *p != Provider::Manual).ok_or(StatusCode::NOT_FOUND)
 }
 
-fn back_to(provider: Provider) -> Redirect {
-    Redirect::to(&format!("/connect#{}", provider.as_str()))
-}
-
-/// Uses the login this PC already has.
-async fn check(State(app): Shared, Path(name): Path<String>) -> Result<Redirect, StatusCode> {
-    let provider = service(&name)?;
-    app.add(provider).await;
-    Ok(back_to(provider))
-}
-
-async fn login(State(app): Shared, Path(name): Path<String>) -> Result<Redirect, StatusCode> {
-    let provider = service(&name)?;
-    app.start_login(provider);
-    Ok(back_to(provider))
-}
-
-async fn cancel_login(State(app): Shared, Path(name): Path<String>) -> Result<Redirect, StatusCode> {
-    let provider = service(&name)?;
-    app.cancel_login(provider);
-    Ok(back_to(provider))
-}
-
-async fn login_code(State(app): Shared, Path(name): Path<String>, Form(fields): Form<Fields>) -> Result<Redirect, StatusCode> {
-    let provider = service(&name)?;
-    if let Some(code) = fields.get("code").and_then(|text| forms::login_code(text)) {
-        app.send_code(provider, code);
+/// Back to where that login shows on the connect page.
+fn back_to(who: Who) -> Redirect {
+    match who {
+        Who::New(provider) => Redirect::to(&format!("/connect#{}", provider.as_str())),
+        Who::Plan(id) => Redirect::to(&format!("/connect#plan-{id}")),
     }
-    Ok(back_to(provider))
 }
 
-async fn disconnect(State(app): Shared, Path(name): Path<String>) -> Result<Response, StatusCode> {
+/// The account the PC's own program is signed into.
+async fn use_pc(State(app): Shared, Path(name): Path<String>) -> Result<Redirect, StatusCode> {
     let provider = service(&name)?;
-    Ok(match app.disconnect(provider).await {
-        Ok(()) => back_to(provider).into_response(),
-        Err(e) => failed(format!("{e:?}")),
+    let p = provider.as_str();
+    Ok(match app.add_pc(provider).await {
+        PcLogin::Kept => back_to(Who::New(provider)),
+        PcLogin::Listed => Redirect::to(&format!("/connect?same={p}#{p}")),
+        PcLogin::SignedOut => Redirect::to(&format!("/connect?out={p}#{p}")),
     })
 }
 
-async fn save_key(State(app): Shared, Form(fields): Form<Fields>) -> Response {
-    let key = fields.get("key").map_or("", |k| k.trim());
-    if key.is_empty() || !key.is_ascii() || key.contains(char::is_whitespace) {
-        let page = connect_page(&app, Some("এটা API key-র মতো দেখাচ্ছে না। পুরো key-টা কপি করে আবার দাও।")).await;
-        return (StatusCode::UNPROCESSABLE_ENTITY, page).into_response();
+/// One more account of a service.
+async fn login(State(app): Shared, Path(name): Path<String>) -> Result<Redirect, StatusCode> {
+    let who = Who::New(service(&name)?);
+    app.start_login(who);
+    Ok(back_to(who))
+}
+
+/// An account on the list signing in again.
+async fn login_again(State(app): Shared, Path(id): Path<i64>) -> Redirect {
+    app.start_login(Who::Plan(id));
+    back_to(Who::Plan(id))
+}
+
+async fn check(State(app): Shared, Path(id): Path<i64>) -> Redirect {
+    app.clone().update(id).await;
+    back_to(Who::Plan(id))
+}
+
+fn whose(key: &str) -> Result<Who, StatusCode> {
+    Who::parse(key).ok_or(StatusCode::NOT_FOUND)
+}
+
+async fn cancel_login(State(app): Shared, Path(key): Path<String>) -> Result<Redirect, StatusCode> {
+    let who = whose(&key)?;
+    app.cancel_login(who);
+    Ok(back_to(who))
+}
+
+async fn login_code(State(app): Shared, Path(key): Path<String>, Form(fields): Form<Fields>) -> Result<Redirect, StatusCode> {
+    let who = whose(&key)?;
+    if let Some(code) = fields.get("code").and_then(|text| forms::login_code(text)) {
+        app.send_code(who, code);
     }
-    if let Err(e) = deepseek::save_key(key) {
-        return failed(format!("{e:?}"));
+    Ok(back_to(who))
+}
+
+async fn disconnect(State(app): Shared, Path(id): Path<i64>) -> Response {
+    let provider = app.db().plan(id).ok().flatten().map(|p| p.provider);
+    match app.disconnect(id).await {
+        Ok(()) => provider.map_or_else(|| Redirect::to("/connect"), |p| back_to(Who::New(p))).into_response(),
+        Err(e) => failed(e),
     }
-    app.add(Provider::DeepSeek).await;
-    back_to(Provider::DeepSeek).into_response()
 }
 
 /// The name may already be chosen on the connect page.
@@ -246,7 +260,8 @@ async fn save_plan(State(app): Shared, Path(id): Path<i64>, Form(fields): Form<F
     } else {
         forms::parse_renewal(&fields).map(|(name, date, cycle, price)| {
             let db = app.db();
-            db.set_renewal(id, &name, date, cycle).and_then(|()| db.set_price(id, price))
+            let label = forms::account_label(&fields);
+            db.set_renewal(id, &name, date, cycle).and_then(|()| db.set_price(id, price)).and_then(|()| db.set_label(id, label.as_deref()))
         })
     };
     match result {
@@ -255,8 +270,9 @@ async fn save_plan(State(app): Shared, Path(id): Path<i64>, Form(fields): Form<F
     }
 }
 
+/// An account's login made here goes with its card; nothing else uses it.
 async fn delete_plan(State(app): Shared, Path(id): Path<i64>) -> Response {
-    let outcome = app.db().delete(id);
+    let outcome = app.disconnect(id).await;
     saved(&app, outcome)
 }
 

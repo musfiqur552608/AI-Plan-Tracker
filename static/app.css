@@ -36,6 +36,8 @@
   --chart-claude: #e8703f;
   --chart-openai: #27b886;
   --chart-gemini: #5b93ff;
+  /* A second account of a service; checked with the three above, its legend names it. */
+  --chart-extra: #c46ae0;
   --chart-down: #3aa6dc;
   --chart-up: #80ad2a;
   --button: #f4f6ff;
@@ -265,6 +267,15 @@ p.bad .left { display: block; color: var(--soft); font-weight: 400; }
 .services { display: grid; gap: var(--gap); grid-template-columns: repeat(auto-fit, minmax(min(100%, 30rem), 1fr)); }
 .service { display: grid; align-content: start; gap: 12px; scroll-margin: 16px; }
 .service:target { border-color: var(--field); }
+/* Each account of a service, one under another, split by a hairline. */
+.accounts { display: grid; margin: 0; padding: 0; list-style: none; }
+.account { display: grid; gap: 8px; padding-block: 14px; scroll-margin: 16px; }
+.account + .account { border-top: 1px solid var(--line); }
+.account:first-child { padding-top: 4px; }
+.account:target { border-radius: 8px; box-shadow: 0 0 0 2px var(--field); padding-inline: 12px; }
+.account .who { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.account .who strong { font-weight: 600; overflow-wrap: anywhere; min-width: 0; }
+.account p { margin: 0; }
 .state { margin-inline-start: auto; }
 .login { display: grid; gap: 12px; padding: 16px; border-radius: 12px; background: var(--raised); }
 .login .quiet { background: var(--hover); }
@@ -333,6 +344,7 @@ legend { padding: 0; font-size: 1.25rem; font-weight: 600; }
 .claude { --series: var(--chart-claude); }
 .openai { --series: var(--chart-openai); }
 .gemini { --series: var(--chart-gemini); }
+.extra { --series: var(--chart-extra); }
 .down { --series: var(--chart-down); }
 .up { --series: var(--chart-up); }
 .legend { display: flex; flex-wrap: wrap; gap: 8px 24px; font-size: 0.9375rem; }

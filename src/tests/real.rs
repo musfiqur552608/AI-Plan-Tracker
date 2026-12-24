@@ -22,7 +22,7 @@ async fn real_programs_download_and_answer() {
                 let out = process::run(&exe, &["auth", "status", "--json"], &env, minute).await.unwrap();
                 assert_eq!(claude::parse_auth(&out.stdout), Err(FetchError::SignInNeeded));
             }
-            Provider::Codex => assert_eq!(codex::read_limits(&exe, Some(&nobody)).await, Err(FetchError::SignInNeeded)),
+            Provider::Codex => assert_eq!(codex::read_limits(&exe, Some(&nobody)).await.map(|_| ()), Err(FetchError::SignInNeeded)),
             _ => assert!(process::run(&exe, &["help"], &[], minute).await.unwrap().success),
         }
         assert_eq!(tools::ensure(provider, |_, _| panic!("downloaded twice")).await, Ok(exe));

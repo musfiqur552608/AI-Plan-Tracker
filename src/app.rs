@@ -3,14 +3,14 @@
 use crate::{
     alerts::{self, Alert},
     db::{Db, Plan},
-    login::{self, Logins, Step},
-    model::{FetchError, Provider},
-    providers::{self, Session},
+    login::{self, Logins, Step, Who},
+    model::{FetchError, Provider, Reading},
+    providers::{self, Session, profile},
     schedule,
     settings::Settings,
     speedtest::{self, Progress, Stage},
     toast,
-    view::split_name,
+    view,
 };
 use jiff::{SignedDuration, Timestamp, tz::TimeZone};
 use serde::Serialize;
@@ -45,6 +45,17 @@ pub struct Measuring {
     pub ai_download: Option<f64>,
     pub ai_upload: Option<f64>,
     pub error: Option<String>,
+}
+
+/// What came of using the PC's own login of a service.
+#[derive(Debug, PartialEq, Eq)]
+pub enum PcLogin {
+    /// On the list now, or was already.
+    Kept,
+    /// Its account is on the list through a login made here.
+    Listed,
+    /// The PC's program is not signed in, so nothing was added.
+    SignedOut,
 }
 
 pub struct App {
@@ -105,7 +116,7 @@ impl App {
         }
         for provider in Provider::AUTOMATIC {
             if providers::is_available(provider).await {
-                self.db().add_automatic(provider).ok();
+                self.db().add_account(provider, None).ok();
             }
         }
         self.changed();
@@ -165,91 +176,184 @@ impl App {
     fn update_where(self: &Arc<Self>, due: impl Fn(&Plan) -> bool) {
         let plans = self.db().plans().unwrap_or_default();
         for plan in plans.iter().filter(|p| p.provider != Provider::Manual && due(p)) {
-            tokio::spawn(self.clone().update(plan.id, plan.provider));
+            tokio::spawn(self.clone().update(plan.id));
         }
     }
 
-    pub async fn update(self: Arc<Self>, id: i64, provider: Provider) {
+    /// Asks one account for its numbers now.
+    pub async fn update(self: Arc<Self>, id: i64) {
+        // The numbers as they were, to see what this reading changed.
+        let Ok(Some(before)) = self.db().plan(id) else { return };
         if !lock(&self.updating).insert(id) {
             return;
         }
         self.changed();
-        let outcome = providers::fetch(provider).await;
-        let now = Timestamp::now();
-        // The numbers as they were, to see what this reading changed.
-        let before = self.db().plan(id).ok().flatten();
-        if let Err(e) = self.db().record(id, now, &outcome) {
-            eprintln!("ডাটাবেসে লেখা যায়নি: {e}");
-        }
-        if let (Ok(reading), Some(before)) = (&outcome, before) {
-            if let Err(e) = self.db().add_history(id, now, &reading.windows) {
-                eprintln!("ইতিহাসে লেখা যায়নি: {e}");
-            }
-            let wanted = Settings::load(&self.db()).wanted;
-            let name = split_name(&before.name).0;
-            self.send(alerts::limit_alerts(name, &before.windows, &reading.windows, now, &self.tz, wanted));
-        }
+        let folder = before.profile.as_deref().map(profile::dir);
+        let outcome = providers::fetch(before.provider, folder.as_deref()).await;
+        self.store(&before, &outcome);
         lock(&self.updating).remove(&id);
         self.changed();
     }
 
-    pub fn login_step(&self, provider: Provider) -> Option<Step> {
-        self.logins.step(provider)
+    /// Keeps a reading, adds it to the history, and tells what it changed.
+    fn store(&self, before: &Plan, outcome: &Result<Reading, FetchError>) {
+        let now = Timestamp::now();
+        if let Err(e) = self.db().record(before.id, now, outcome) {
+            eprintln!("ডাটাবেসে লেখা যায়নি: {e}");
+        }
+        if let Ok(reading) = outcome {
+            if let Err(e) = self.db().add_history(before.id, now, &reading.windows) {
+                eprintln!("ইতিহাসে লেখা যায়নি: {e}");
+            }
+            let wanted = Settings::load(&self.db()).wanted;
+            let plans = self.db().plans().unwrap_or_default();
+            let name = view::title(before, &plans);
+            self.send(alerts::limit_alerts(&name, &before.windows, &reading.windows, now, &self.tz, wanted));
+        }
     }
 
-    pub fn start_login(self: &Arc<Self>, provider: Provider) {
-        let Some((run, codes)) = self.logins.begin(provider) else { return };
-        let task = tokio::spawn(self.clone().log_in(provider, run, codes));
-        self.logins.attach(provider, run, task.abort_handle());
+    pub fn login_step(&self, who: Who) -> Option<Step> {
+        self.logins.step(who)
+    }
+
+    /// Signs one more account in, or an account on the list again, each into its own folder.
+    pub fn start_login(self: &Arc<Self>, who: Who) {
+        let (provider, folder) = match who {
+            Who::New(provider) => (provider, None),
+            Who::Plan(id) => match self.db().plan(id) {
+                Ok(Some(plan)) if plan.provider != Provider::Manual => (plan.provider, plan.profile),
+                _ => return,
+            },
+        };
+        let Some((run, codes)) = self.logins.begin(who) else { return };
+        // An account on the PC's own login gets a folder of its own from now on.
+        let (folder, fresh) = match folder {
+            Some(folder) => (folder, None),
+            None => match profile::claim(provider) {
+                Ok(folder) => (folder.clone(), Some(folder)),
+                Err(e) => {
+                    self.logins.fail(who, run, format!("login-এর ফোল্ডার বানানো যায়নি ({e})"));
+                    return self.changed();
+                }
+            },
+        };
+        let task = tokio::spawn(self.clone().log_in(who, provider, folder, run, codes));
+        self.logins.attach(who, run, task.abort_handle(), fresh);
         self.changed();
     }
 
-    async fn log_in(self: Arc<Self>, provider: Provider, run: u64, codes: mpsc::Receiver<String>) {
+    async fn log_in(self: Arc<Self>, who: Who, provider: Provider, folder: String, run: u64, codes: mpsc::Receiver<String>) {
         let report = |step| {
-            if self.logins.set(provider, run, step) {
+            if self.logins.set(who, run, step) {
                 self.changed();
             }
         };
+        let dir = profile::dir(&folder);
         let session = Session { report: &report, codes };
-        let outcome = tokio::time::timeout(login::PATIENCE, providers::login(provider, session)).await;
-        match outcome.unwrap_or_else(|_| Err("১৫ মিনিটেও login শেষ হয়নি। আবার চেষ্টা করো।".into())) {
-            Err(why) => report(Step::Failed(why)),
-            Ok(()) => {
-                self.logins.finish(provider, run);
-                self.add(provider).await;
+        let outcome = tokio::time::timeout(login::PATIENCE, providers::login(provider, &dir, session)).await;
+        if let Err(why) = outcome.unwrap_or_else(|_| Err("১৫ মিনিটেও login শেষ হয়নি। আবার চেষ্টা করো।".into())) {
+            return self.give_up(who, run, why);
+        }
+        report(Step::Reading);
+        let reading = providers::fetch(provider, Some(&dir)).await;
+        let except = match who {
+            Who::Plan(id) => Some(id),
+            Who::New(_) => None,
+        };
+        if let Ok(Reading { account: Some(email), .. }) = &reading
+            && view::same_account(&self.db().plans().unwrap_or_default(), provider, email, except).is_some()
+        {
+            // The browser was still signed into an account that is already here.
+            let why = format!("এই অ্যাকাউন্ট ({email}) আগে থেকেই আছে। ব্রাউজারে অন্য অ্যাকাউন্টে ঢুকে আবার চেষ্টা করো।");
+            return self.give_up(who, run, why);
+        }
+        let saved = match who {
+            Who::New(_) => self.db().add_account(provider, Some(&folder)),
+            Who::Plan(id) => self.db().set_profile(id, Some(&folder)).map(|()| id),
+        };
+        let plan = saved.and_then(|id| self.db().plan(id));
+        match plan {
+            Ok(Some(plan)) => {
+                self.logins.finish(who, run);
+                self.store(&plan, &reading);
+                self.changed();
             }
+            Ok(None) => self.give_up(who, run, "অ্যাকাউন্টটা তালিকা থেকে সরানো হয়েছে।".into()),
+            Err(e) => self.give_up(who, run, format!("ডাটাবেসে লেখা যায়নি ({e})")),
         }
     }
 
-    pub fn cancel_login(&self, provider: Provider) {
-        if self.logins.stop(provider) {
-            self.changed();
-        }
-    }
-
-    pub fn send_code(&self, provider: Provider, code: String) {
-        self.logins.send_code(provider, code);
-    }
-
-    /// Puts the service on the list if it is not there yet, and asks it for numbers now.
-    pub async fn add(self: &Arc<Self>, provider: Provider) {
-        let added = self.db().add_automatic(provider);
-        match added {
-            Ok(id) => self.clone().update(id, provider).await,
-            Err(e) => eprintln!("ডাটাবেসে লেখা যায়নি: {e}"),
-        }
-    }
-
-    /// Signs out of the login made here and takes the service off the list.
-    pub async fn disconnect(&self, provider: Provider) -> Result<(), FetchError> {
-        self.logins.stop(provider);
-        let outcome = providers::logout(provider).await;
-        let plans = self.db().plans().unwrap_or_default();
-        for plan in plans.iter().filter(|p| p.provider == provider) {
-            self.db().delete(plan.id).ok();
+    fn give_up(&self, who: Who, run: u64, why: String) {
+        if let Some(folder) = self.logins.fail(who, run, why) {
+            profile::remove(&folder);
         }
         self.changed();
-        outcome
+    }
+
+    pub fn cancel_login(&self, who: Who) {
+        let Some(stopped) = self.logins.stop(who) else { return };
+        if let Some(folder) = stopped.fresh {
+            // The program the login ran is ending; its files are free a moment later.
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_secs(2)).await;
+                profile::remove(&folder);
+            });
+        }
+        self.changed();
+    }
+
+    pub fn send_code(&self, who: Who, code: String) {
+        self.logins.send_code(who, code);
+    }
+
+    /// Adds the account the PC's own program is signed into.
+    pub async fn add_pc(self: &Arc<Self>, provider: Provider) -> PcLogin {
+        let plans = self.db().plans().unwrap_or_default();
+        if plans.iter().any(|p| p.provider == provider && p.profile.is_none()) {
+            return PcLogin::Kept;
+        }
+        let reading = providers::fetch(provider, None).await;
+        self.keep_pc(provider, &reading)
+    }
+
+    /// Lists the PC's own login with what it read, unless its account is on the list already
+    /// or the program is not signed in at all.
+    pub fn keep_pc(&self, provider: Provider, reading: &Result<Reading, FetchError>) -> PcLogin {
+        match reading {
+            Err(e) if e.needs_login() => return PcLogin::SignedOut,
+            Ok(Reading { account: Some(email), .. })
+                if view::same_account(&self.db().plans().unwrap_or_default(), provider, email, None).is_some() =>
+            {
+                return PcLogin::Listed;
+            }
+            _ => {}
+        }
+        // Two statements: one lock is let go before the next is taken.
+        let id = self.db().add_account(provider, None);
+        let added = id.and_then(|id| self.db().plan(id));
+        match added {
+            Ok(Some(plan)) => self.store(&plan, reading),
+            Ok(None) => {}
+            Err(e) => eprintln!("ডাটাবেসে লেখা যায়নি: {e}"),
+        }
+        self.changed();
+        PcLogin::Kept
+    }
+
+    /// Takes an account off the list. A login made here is signed out and its folder deleted;
+    /// the PC's own programs are never signed out.
+    pub async fn disconnect(&self, id: i64) -> crate::db::Result<()> {
+        self.cancel_login(Who::Plan(id));
+        let Some(plan) = self.db().plan(id)? else { return Ok(()) };
+        if let Some(folder) = &plan.profile {
+            providers::logout(plan.provider, &profile::dir(folder)).await;
+        }
+        self.db().delete(id)?;
+        if let Some(folder) = &plan.profile {
+            profile::remove(folder);
+        }
+        self.changed();
+        Ok(())
     }
 
     pub fn start_measuring(self: &Arc<Self>) {
